@@ -1000,6 +1000,17 @@ function applyTermMappings(text, sourceText = '') {
             const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${roWords})\\s+cu\\s+${verse}(?!\\d)`, 'iu');
             return re.test(sourceText) ? `${n}:${verse}` : m;
         });
+    // Chapter AND verse both spoken as words: "unu cu șase" → "one with six" (2026-12-03).
+    // Only "with" (arithmetic uses "by"), only distinct numbers ("doi cu doi" = "two by two"),
+    // and only when the source joins those same two number words with "cu".
+    result = result.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+with\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
+        (m, chWord, vWord) => {
+            const ch = EN_NUMBER_WORDS.indexOf(chWord.toLowerCase()) + 1;
+            const v = EN_NUMBER_WORDS.indexOf(vWord.toLowerCase()) + 1;
+            if (ch === v) return m;
+            const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${RO_NUMBER_WORDS[ch - 1]})\\s+cu\\s+(?:${RO_NUMBER_WORDS[v - 1]})(?![\\p{L}\\p{N}])`, 'iu');
+            return re.test(sourceText) ? `${ch}:${v}` : m;
+        });
     // Segment cut mid-citation: source ends on "39 cu" and the verse number arrives in the next
     // segment, so this one ends "Genesis 39 with". Close it as "Genesis 39:" instead.
     if (/\b\d+\s+cu\s*$/.test(sourceText)) {
@@ -1774,8 +1785,17 @@ const RO_STT_REPAIRS_2026_11_22_B = [
     ['<(aplicați(?:a|ei)) jelui>', 'gi', '$1 JW Library'],                    // "the jelui application"
     ['<penticostali din (\\d+)>', 'gi', 'Penticosta din $1'],               // "the Pentecostals of 33"
 ];
+// 2026-12-03 Thursday meeting (Ezekiel overview; JW Library update announcement).
+// Each misheard form is not a Romanian word, or not valid in that position.
+const RO_STT_REPAIRS_2026_12_03 = [
+    ['<(domnul|domnului) (suveran) eu Hora>', 'gi', '$1 $2 Iehova'],                 // "sovereign lord I Hora"
+    ['<cardul ceresc>', 'gi', 'carul ceresc'],                                    // "the heavenly card"
+    ['<nucar ceresc>', 'gi', 'car ceresc'],                                       // "celestial nucar"
+    ['<bernacol(ul|ului)?>', 'gi', 'tabernacol$1'],                               // "barnacle"
+    ['<(aplicați(?:a|ei|i)) (?:jb librărie|JW Life Care|JW live)>', 'gi', '$1 JW Library'], // "JW Life Care app"
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
-    ...RO_STT_REPAIRS_2026_11_22_B].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_12_03].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates
