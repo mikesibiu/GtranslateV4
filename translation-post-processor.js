@@ -10,6 +10,16 @@
  * and by BudgetTranslate.
  */
 
+// Words that may directly follow a spoken citation ("1:6 and ten", "2:3 says"); any other word
+// after "one with two" means it is a count ("one with two children"), not a citation.
+const CITATION_FOLLOWERS = new Set(['and', 'or', 'says', 'said', 'reads', 'tells', 'shows', 'explains',
+    'states', 'we', 'it', 'which', 'where', 'that', 'there', 'here', 'then', 'now', 'again', 'also',
+    'is', 'was', 'in', 'to', 'for', 'as', 'will', 'describes', 'mentions', 'teaches', 'promises',
+    'reminds', 'encourages', 'helps', 'from', 'about', 'you', 'he', 'she', 'they']);
+const EN_NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const RO_NUMBER_WORDS = ['unu|una|întâi', 'doi|două|doua', 'trei', 'patru', 'cinci', 'șase|sase', 'șapte|sapte', 'opt',
+    'nouă|noua', 'zece', 'unsprezece', 'doisprezece|douăsprezece'];
+
 /**
  * Apply JW domain term corrections to translated text.
  *
@@ -21,14 +31,6 @@
  * @param {string} [sourceText=''] - Original STT source (Romanian) for source-aware fixes
  * @returns {string} Corrected translation
  */
-// Words that may directly follow a spoken citation ("1:6 and ten", "2:3 says"); any other word
-// after "one with two" means it is a count ("one with two children"), not a citation.
-const CITATION_FOLLOWERS = new Set(['and', 'or', 'says', 'said', 'reads', 'tells', 'shows', 'explains',
-    'states', 'we', 'it', 'which', 'where', 'that', 'there', 'here', 'then', 'now', 'again', 'also']);
-const EN_NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const RO_NUMBER_WORDS = ['unu|una|întâi', 'doi|două|doua', 'trei', 'patru', 'cinci', 'șase|sase', 'șapte|sapte', 'opt',
-    'nouă|noua', 'zece', 'unsprezece', 'doisprezece|douăsprezece'];
-
 function applyTermMappings(text, sourceText = '') {
     // ═══════════════════════════════════════════════════════════════════════════════
     // WHAT THIS IS

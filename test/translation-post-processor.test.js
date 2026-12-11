@@ -3268,3 +3268,21 @@ describe('v239 combined review fixes (QA follow-ups)', () => {
         expect(applyTermMappings('read chapter one with six', 'citim capitolul unu cu șase')).to.equal('read chapter 1:6');
     });
 });
+
+describe('v239 number-word citation followers', () => {
+    const { applyTermMappings, normalizeSourceForMT } = require('../translation-post-processor');
+    it('converts when a verb or preposition follows the citation', () => {
+        expect(applyTermMappings('Isaiah one with six describes it', 'Isaia unu cu șase descrie')).to.equal('Isaiah 1:6 describes it');
+        expect(applyTermMappings('read one with six in your Bible', 'citiți unu cu șase în Biblie')).to.equal('read 1:6 in your Bible');
+    });
+    it('leaves "JW live streaming" alone', () => {
+        expect(normalizeSourceForMT('aplicația JW live streaming')).to.equal('aplicația JW live streaming');
+    });
+});
+
+describe('v239 number-word count guard with "of"', () => {
+    const { applyTermMappings } = require('../translation-post-processor');
+    it('"three with four of the children" stays a count', () => {
+        expect(applyTermMappings('three with four of the children', 'trei cu patru dintre copii')).to.equal('three with four of the children');
+    });
+});
