@@ -3147,3 +3147,142 @@ describe('applyTermMappings — chapter:verse spoken as "and" or as a number wor
         expect(applyTermMappings('two with 5 others', 'doi și cu 5 alții')).to.equal('two with 5 others');
     });
 });
+
+describe('normalizeSourceForMT — STT mishearing repairs (2026-11-26)', () => {
+    const { normalizeSourceForMT } = require('../translation-post-processor');
+    const cases = [
+        ['citim înfrângerile 9 cu 99 acum', 'citim Plângerile 9 cu 99 acum'],
+        ['omul va fiertat de datorie', 'omul va fi iertat de datorie'],
+        ['cum ajută Huawei pe oameni', 'cum ajută Iehova pe oameni'],
+        ['vrem să l lăudăm pe hoba mereu', 'vrem să l lăudăm pe Iehova mereu'],
+        ['ne ajută să pervers în ascultare', 'ne ajută să persevereze în ascultare'],
+        ['vrea să rămână lui alb mereu', 'vrea să rămână loial mereu'],
+        ['s au abătut de la Clara curată', 's au abătut de la închinarea curată'],
+        ['imităm exemplul ghidon acum', 'imităm exemplul lui Ghedeon acum'],
+        ['atunci dedon a ascultat', 'atunci Ghedeon a ascultat'],
+        ['Edeon a ascultat', 'Ghedeon a ascultat'],
+        ['curajul lui ghibion', 'curajul lui Ghedeon'],
+    ];
+    cases.forEach(([input, expected]) => {
+        it(`"${input}" -> "${expected}"`, () => expect(normalizeSourceForMT(input)).to.equal(expected));
+    });
+    ['am avut o înfrângere grea', 'înfrângerile din trecut', 'am fiert apa', 'va fi iertat',
+     'am un telefon Huawei', 'compania Huawei', 'un om pervers', 'rămâne lui alături', 'Clara curată a venit',
+     'sora Maria a citit', 'o casă curată', 'ghidonul bicicletei', 'ține ghidonul drept', 'avea alți bani',
+     'Ghedeon a ascultat', 'domnul Gedeon a sunat'].forEach(t => {
+        it(`leaves "${t}" unchanged`, () => expect(normalizeSourceForMT(t)).to.equal(t));
+    });
+});
+
+describe('applyTermMappings — chapter:verse rendered "N to M" (2026-11-26)', () => {
+    const { applyTermMappings } = require('../translation-post-processor');
+    it('"Plângerile 9 cu 99" rendered "Lamentations 9 to 99" becomes "Lamentations 9:99"', () => {
+        expect(applyTermMappings('read Lamentations 9 to 99 now', 'citim Plângerile 9 cu 99 acum'))
+            .to.equal('read Lamentations 9:99 now');
+    });
+    it('keeps a genuine "3 to 5" (source "3 la 5")', () => {
+        expect(applyTermMappings('chapters 3 to 5', 'capitolele 3 la 5')).to.equal('chapters 3 to 5');
+    });
+    it('converts only the pair the source joins with "cu"', () => {
+        expect(applyTermMappings('Psalm 9 to 10 and chapters 3 to 5', 'Psalmul 9 cu 10 și capitolele 3 la 5'))
+            .to.equal('Psalm 9:10 and chapters 3 to 5');
+    });
+});
+
+describe('normalizeSourceForMT — 2026-12-03 STT repairs', () => {
+    const { normalizeSourceForMT } = require('../translation-post-processor');
+    const cases = [
+        ['expresia domnul suveran eu Hora apare des', 'expresia domnul suveran Iehova apare des'],
+        ['vom vorbi despre cardul ceresc al lui Iehova', 'vom vorbi despre carul ceresc al lui Iehova'],
+        ['este foarte manevrabil acest nucar ceresc', 'este foarte manevrabil acest car ceresc'],
+        ['a slujit la bernacol în acea perioadă', 'a slujit la tabernacol în acea perioadă'],
+        ['actualizarea aplicației jb librărie', 'actualizarea aplicației JW Library'],
+        ['noile funcții ale aplicației JW Life Care', 'noile funcții ale aplicației JW Library'],
+        ['câteva aplicații JW live noi', 'câteva aplicații JW Library noi'],
+        ['slujea la bernacolul din Șilo', 'slujea la tabernacolul din Șilo'],
+        ['Domnul Suveran eu Hora a spus', 'Domnul Suveran Iehova a spus'],
+    ];
+    cases.forEach(([input, expected]) => {
+        it(`"${input}" -> "${expected}"`, () => expect(normalizeSourceForMT(input)).to.equal(expected));
+    });
+    it('leaves ordinary uses alone (2026-12-03 rules)', () => {
+        for (const t of ['eu Hora o dansez', 'am pierdut cardul bancar', 'carul ceresc al lui Iehova',
+                         'un car ceresc', 'cerul senin', 'aplicația JW Library', 'aplicația live de știri',
+                         'Hora Unirii', 'tabernacol', 'tabernacolul', 'la tabernacol', 'domnul suveran Iehova']) {
+            expect(normalizeSourceForMT(t)).to.equal(t);
+        }
+    });
+});
+
+describe('applyTermMappings — chapter and verse both spoken as number words (2026-12-03)', () => {
+    const { applyTermMappings } = require('../translation-post-processor');
+    it('"unu cu șase" rendered "one with six" becomes "1:6"', () => {
+        expect(applyTermMappings('read chapter one with six and ten', 'citim capitolul unu cu șase și zece'))
+            .to.equal('read chapter 1:6 and ten');
+    });
+    it('leaves number words alone when the source has no matching "word cu word"', () => {
+        expect(applyTermMappings('two with two', 'doi cu doi')).to.equal('two with two');
+        expect(applyTermMappings('one with six others', 'unul și cu șase alții')).to.equal('one with six others');
+        expect(applyTermMappings('multiply three by four', 'înmulțim trei cu patru')).to.equal('multiply three by four');
+        expect(applyTermMappings('one with six', 'unu cu șapte')).to.equal('one with six');
+        expect(applyTermMappings('one with six')).to.equal('one with six');
+    });
+    it('handles capitalised words and alternate Romanian forms', () => {
+        expect(applyTermMappings('Two with three says', 'două cu trei spune')).to.equal('2:3 says');
+    });
+});
+
+describe('v239 combined review fixes (QA follow-ups)', () => {
+    const { normalizeSourceForMT, applyTermMappings } = require('../translation-post-processor');
+    const positives = [
+        ['Cardul ceresc era uimitor', 'Carul ceresc era uimitor'],
+        ['Nucar ceresc avea roți', 'Car ceresc avea roți'],
+        ['Bernacolul era portabil', 'Tabernacolul era portabil'],
+        ['în aplicațiile JW live noi', 'în aplicațiile JW Library noi'],
+        ['curajul lui ghidon a crescut', 'curajul lui Ghedeon a crescut'],
+        // one sentence firing rules from both the 2026-11-26 and 2026-12-03 sets
+        ['dedon a slujit la bernacol și citim înfrângerile 3 cu 24',
+         'Ghedeon a slujit la tabernacol și citim Plângerile 3 cu 24'],
+    ];
+    positives.forEach(([input, expected]) => {
+        it(`"${input}" -> "${expected}"`, () => expect(normalizeSourceForMT(input)).to.equal(expected));
+    });
+    ['urmărim JW live stream acum', 'ghidonul lui Andrei'].forEach(t => {
+        it(`leaves "${t}" unchanged`, () => expect(normalizeSourceForMT(t)).to.equal(t));
+    });
+    it('repairs are idempotent (no rule re-fires on another rule\'s output)', () => {
+        for (const [input] of positives) {
+            const once = normalizeSourceForMT(input);
+            expect(normalizeSourceForMT(once)).to.equal(once);
+        }
+    });
+    it('real citation "Plângerile 3 cu 24" rendered "3 to 24" becomes "3:24"', () => {
+        expect(applyTermMappings('read Lamentations 3 to 24', 'citim Plângerile 3 cu 24')).to.equal('read Lamentations 3:24');
+    });
+    it('number words followed by a counted noun stay a count, not a citation', () => {
+        expect(applyTermMappings('a sister, one with two children', 'o soră, una cu doi copii'))
+            .to.equal('a sister, one with two children');
+        expect(applyTermMappings('three with four children', 'trei cu patru copii')).to.equal('three with four children');
+    });
+    it('number-word citation still converts at the end of the text', () => {
+        expect(applyTermMappings('read chapter one with six', 'citim capitolul unu cu șase')).to.equal('read chapter 1:6');
+    });
+});
+
+describe('v239 number-word citation followers', () => {
+    const { applyTermMappings, normalizeSourceForMT } = require('../translation-post-processor');
+    it('converts when a verb or preposition follows the citation', () => {
+        expect(applyTermMappings('Isaiah one with six describes it', 'Isaia unu cu șase descrie')).to.equal('Isaiah 1:6 describes it');
+        expect(applyTermMappings('read one with six in your Bible', 'citiți unu cu șase în Biblie')).to.equal('read 1:6 in your Bible');
+    });
+    it('leaves "JW live streaming" alone', () => {
+        expect(normalizeSourceForMT('aplicația JW live streaming')).to.equal('aplicația JW live streaming');
+    });
+});
+
+describe('v239 number-word count guard with "of"', () => {
+    const { applyTermMappings } = require('../translation-post-processor');
+    it('"three with four of the children" stays a count', () => {
+        expect(applyTermMappings('three with four of the children', 'trei cu patru dintre copii')).to.equal('three with four of the children');
+    });
+});

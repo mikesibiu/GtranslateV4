@@ -10,6 +10,16 @@
  * and by BudgetTranslate.
  */
 
+// Words that may directly follow a spoken citation ("1:6 and ten", "2:3 says"); any other word
+// after "one with two" means it is a count ("one with two children"), not a citation.
+const CITATION_FOLLOWERS = new Set(['and', 'or', 'says', 'said', 'reads', 'tells', 'shows', 'explains',
+    'states', 'we', 'it', 'which', 'where', 'that', 'there', 'here', 'then', 'now', 'again', 'also',
+    'is', 'was', 'in', 'to', 'for', 'as', 'will', 'describes', 'mentions', 'teaches', 'promises',
+    'reminds', 'encourages', 'helps', 'from', 'about', 'you', 'he', 'she', 'they']);
+const EN_NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const RO_NUMBER_WORDS = ['unu|una|întâi', 'doi|două|doua', 'trei', 'patru', 'cinci', 'șase|sase', 'șapte|sapte', 'opt',
+    'nouă|noua', 'zece', 'unsprezece', 'doisprezece|douăsprezece'];
+
 /**
  * Apply JW domain term corrections to translated text.
  *
@@ -21,10 +31,6 @@
  * @param {string} [sourceText=''] - Original STT source (Romanian) for source-aware fixes
  * @returns {string} Corrected translation
  */
-const EN_NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const RO_NUMBER_WORDS = ['unu|una|întâi', 'doi|două|doua', 'trei', 'patru', 'cinci', 'șase|sase', 'șapte|sapte', 'opt',
-    'nouă|noua', 'zece', 'unsprezece', 'doisprezece|douăsprezece'];
-
 function applyTermMappings(text, sourceText = '') {
     // ═══════════════════════════════════════════════════════════════════════════════
     // WHAT THIS IS
@@ -983,12 +989,11 @@ function applyTermMappings(text, sourceText = '') {
     // ("Romani 14 cu 12" → "Romans 14 through 12", 2026-11-19).
     if (/\b\d+\s+cu\s+\d+\b/.test(sourceText)) {
         result = result.replace(/\b(\d+)\s+(?:with|by)\s+(\d+)\b/g, '$1:$2');
-        // "through" is often genuine English ("verses 10 through 20"), so only the pair the source
-        // itself joins with "cu" is converted.
         // "through" and "and" are often genuine English ("verses 10 through 20", "verses 9 and 10"),
         // so only the pair the source itself joins with "cu" is converted ("Psalmul 9 cu 10" →
-        // "Psalm 9 and 10", 2026-11-22).
-        result = result.replace(/\b(\d+)\s+(through|and)\s+(\d+)\b/g, (m, a, _w, b) =>
+        // "Psalm 9 and 10", 2026-11-22). "to" likewise: "Plângerile 3 cu 24" → "Lamentations 3 to
+        // 24" (2026-11-26), while "chapters 3 to 5" is real English.
+        result = result.replace(/\b(\d+)\s+(through|and|to)\s+(\d+)\b/g, (m, a, _w, b) =>
             new RegExp(`(^|\\D)${a}\\s+cu\\s+${b}(\\D|$)`).test(sourceText) ? `${a}:${b}` : m);
     }
     // Chapter spoken as a word: "maleahi trei cu 16" → "Malachi three with 16" (2026-11-22).
@@ -999,6 +1004,21 @@ function applyTermMappings(text, sourceText = '') {
             const roWords = RO_NUMBER_WORDS[n - 1];
             const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${roWords})\\s+cu\\s+${verse}(?!\\d)`, 'iu');
             return re.test(sourceText) ? `${n}:${verse}` : m;
+        });
+    // Chapter AND verse both spoken as words: "unu cu șase" → "one with six" (2026-12-03).
+    // Only "with" (arithmetic uses "by"), only distinct numbers ("doi cu doi" = "two by two"),
+    // and only when the source joins those same two number words with "cu".
+    result = result.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+with\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
+        (m, chWord, vWord, offset, rest) => {
+            const ch = EN_NUMBER_WORDS.indexOf(chWord.toLowerCase()) + 1;
+            const v = EN_NUMBER_WORDS.indexOf(vWord.toLowerCase()) + 1;
+            if (ch === v) return m;
+            // "una cu doi copii" → "one with two children" is a count, not a citation: only
+            // convert when the next English word is absent or one that can follow a citation.
+            const next = (rest.slice(offset + m.length).match(/^\s*([A-Za-z]+)/) || [])[1];
+            if (next && !CITATION_FOLLOWERS.has(next.toLowerCase())) return m;
+            const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${RO_NUMBER_WORDS[ch - 1]})\\s+cu\\s+(?:${RO_NUMBER_WORDS[v - 1]})(?![\\p{L}\\p{N}])`, 'iu');
+            return re.test(sourceText) ? `${ch}:${v}` : m;
         });
     // Segment cut mid-citation: source ends on "39 cu" and the verse number arrives in the next
     // segment, so this one ends "Genesis 39 with". Close it as "Genesis 39:" instead.
@@ -1774,8 +1794,39 @@ const RO_STT_REPAIRS_2026_11_22_B = [
     ['<(aplicați(?:a|ei)) jelui>', 'gi', '$1 JW Library'],                    // "the jelui application"
     ['<penticostali din (\\d+)>', 'gi', 'Penticosta din $1'],               // "the Pentecostals of 33"
 ];
+// 2026-11-26 Thursday meeting (Lamentations reading; Bible study on Gideon, Judges 6-8).
+// Each misheard form is not a Romanian word, or not valid in that position.
+const RO_STT_REPAIRS_2026_11_26 = [
+    ['<înfrângerile (\\d+) cu (\\d+)>', 'gi', 'Plângerile $1 cu $2'],         // "defeats 3:24" (citation form only)
+    ['<fiertat>', 'gi', 'fi iertat'],                                         // not a word; "consumed by their iniquity" (inverted)
+    ['<ajută Huawei>', 'gi', 'ajută Iehova'],                                 // Iehova heard as a phone brand; also fires on "telefonul ajută Huawei" (accepted, negligible in a meeting)
+    ['<pe hoba>', 'gi', 'pe Iehova'],                                         // "serve the hoba"
+    ['<să pervers>', 'gi', 'să persevereze'],                                 // "să pervers" is ungrammatical; "to pervert"
+    ['<(rămână|rămâne|rămânem|rămâi|rămânea) lui alb>', 'gi', '$1 loial'],    // "to remain white"
+    ['<(de|din|spre|la) Clara curată>', 'g', '$1 închinarea curată'],         // "strayed from pure Clara"
+    ['<exemplul ghidon>', 'gi', 'exemplul lui Ghedeon'],                      // "the example good handlebar"
+    ['<lui ghidon>', 'gi', 'lui Ghedeon'],                                    // "lui" + bare noun is ungrammatical, so only the name fits
+    // Ghedeon (Gideon) heard a dozen ways in one Bible study; none of these is a Romanian word.
+    // "ghidon" (handlebar) is a real word, so it is only repaired in the anchored rule above;
+    // "Gedeon" is a real surname, so it is left alone.
+    ['<(?:gdeon|ghedon|chedeon|dedeon|dedon|edeon|edion|eghion|ghibion)>', 'gi', 'Ghedeon'],
+];
+// 2026-12-03 Thursday meeting (Ezekiel overview; JW Library update announcement).
+// Each misheard form is not a Romanian word, or not valid in that position.
+const RO_STT_REPAIRS_2026_12_03 = [
+    ['<(domnul|domnului) (suveran) eu Hora>', 'gi', '$1 $2 Iehova'],                 // "sovereign lord I Hora"
+    // Lower- and capitalised forms are separate rules so a sentence-initial capital survives.
+    ['<cardul ceresc>', 'g', 'carul ceresc'],                                     // "the heavenly card"
+    ['<Cardul ceresc>', 'g', 'Carul ceresc'],
+    ['<nucar ceresc>', 'g', 'car ceresc'],                                        // "celestial nucar"
+    ['<Nucar ceresc>', 'g', 'Car ceresc'],
+    ['<bernacol(ul|ului)?>', 'g', 'tabernacol$1'],                                // "barnacle"
+    ['<Bernacol(ul|ului)?>', 'g', 'Tabernacol$1'],
+    // "JW live stream(ing)" is a plausible real phrase, so that one is left alone.
+    ['<(aplicați(?:a|ei|i|ile|ilor)) (?:jb librărie|JW Life Care|JW live(?! stream))>', 'gi', '$1 JW Library'], // "JW Life Care app"
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
-    ...RO_STT_REPAIRS_2026_11_22_B].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates
