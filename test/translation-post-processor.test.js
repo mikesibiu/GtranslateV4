@@ -3231,3 +3231,40 @@ describe('applyTermMappings — chapter and verse both spoken as number words (2
         expect(applyTermMappings('Two with three says', 'două cu trei spune')).to.equal('2:3 says');
     });
 });
+
+describe('v239 combined review fixes (QA follow-ups)', () => {
+    const { normalizeSourceForMT, applyTermMappings } = require('../translation-post-processor');
+    const positives = [
+        ['Cardul ceresc era uimitor', 'Carul ceresc era uimitor'],
+        ['Nucar ceresc avea roți', 'Car ceresc avea roți'],
+        ['Bernacolul era portabil', 'Tabernacolul era portabil'],
+        ['în aplicațiile JW live noi', 'în aplicațiile JW Library noi'],
+        ['curajul lui ghidon a crescut', 'curajul lui Ghedeon a crescut'],
+        // one sentence firing rules from both the 2026-11-26 and 2026-12-03 sets
+        ['dedon a slujit la bernacol și citim înfrângerile 3 cu 24',
+         'Ghedeon a slujit la tabernacol și citim Plângerile 3 cu 24'],
+    ];
+    positives.forEach(([input, expected]) => {
+        it(`"${input}" -> "${expected}"`, () => expect(normalizeSourceForMT(input)).to.equal(expected));
+    });
+    ['urmărim JW live stream acum', 'ghidonul lui Andrei'].forEach(t => {
+        it(`leaves "${t}" unchanged`, () => expect(normalizeSourceForMT(t)).to.equal(t));
+    });
+    it('repairs are idempotent (no rule re-fires on another rule\'s output)', () => {
+        for (const [input] of positives) {
+            const once = normalizeSourceForMT(input);
+            expect(normalizeSourceForMT(once)).to.equal(once);
+        }
+    });
+    it('real citation "Plângerile 3 cu 24" rendered "3 to 24" becomes "3:24"', () => {
+        expect(applyTermMappings('read Lamentations 3 to 24', 'citim Plângerile 3 cu 24')).to.equal('read Lamentations 3:24');
+    });
+    it('number words followed by a counted noun stay a count, not a citation', () => {
+        expect(applyTermMappings('a sister, one with two children', 'o soră, una cu doi copii'))
+            .to.equal('a sister, one with two children');
+        expect(applyTermMappings('three with four children', 'trei cu patru copii')).to.equal('three with four children');
+    });
+    it('number-word citation still converts at the end of the text', () => {
+        expect(applyTermMappings('read chapter one with six', 'citim capitolul unu cu șase')).to.equal('read chapter 1:6');
+    });
+});

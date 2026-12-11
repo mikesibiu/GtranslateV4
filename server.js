@@ -1354,7 +1354,7 @@ io.on('connection', (socket) => {
         'Nebucadnețar',     // heard as "nebucranețar"
         'heruvimi',         // heard as "Ferroli"
         'heruvimii',
-        'Marcu',            // "Matei și Marcu" heard as "Matei Marta" ('Marta' is hinted above)
+        'Matei și Marcu',   // heard as "Matei Marta"; bare 'Marcu' (a common first name) would pull 'Marta' towards it
         'cartea Ezechiel',  // bare 'Ezechiel' is hinted, yet heard as "este chel" → "is bald"
         'Domnul Suveran Iehova', // heard as "domnul suveran eu Hora"
         // Ezekiel 1 "heavenly chariot" — heard as "cardul ceresc", "nucar ceresc", "Karcher"
