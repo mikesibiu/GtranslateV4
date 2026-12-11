@@ -3188,3 +3188,46 @@ describe('applyTermMappings — chapter:verse rendered "N to M" (2026-11-26)', (
             .to.equal('Psalm 9:10 and chapters 3 to 5');
     });
 });
+
+describe('normalizeSourceForMT — 2026-12-03 STT repairs', () => {
+    const { normalizeSourceForMT } = require('../translation-post-processor');
+    const cases = [
+        ['expresia domnul suveran eu Hora apare des', 'expresia domnul suveran Iehova apare des'],
+        ['vom vorbi despre cardul ceresc al lui Iehova', 'vom vorbi despre carul ceresc al lui Iehova'],
+        ['este foarte manevrabil acest nucar ceresc', 'este foarte manevrabil acest car ceresc'],
+        ['a slujit la bernacol în acea perioadă', 'a slujit la tabernacol în acea perioadă'],
+        ['actualizarea aplicației jb librărie', 'actualizarea aplicației JW Library'],
+        ['noile funcții ale aplicației JW Life Care', 'noile funcții ale aplicației JW Library'],
+        ['câteva aplicații JW live noi', 'câteva aplicații JW Library noi'],
+        ['slujea la bernacolul din Șilo', 'slujea la tabernacolul din Șilo'],
+        ['Domnul Suveran eu Hora a spus', 'Domnul Suveran Iehova a spus'],
+    ];
+    cases.forEach(([input, expected]) => {
+        it(`"${input}" -> "${expected}"`, () => expect(normalizeSourceForMT(input)).to.equal(expected));
+    });
+    it('leaves ordinary uses alone (2026-12-03 rules)', () => {
+        for (const t of ['eu Hora o dansez', 'am pierdut cardul bancar', 'carul ceresc al lui Iehova',
+                         'un car ceresc', 'cerul senin', 'aplicația JW Library', 'aplicația live de știri',
+                         'Hora Unirii', 'tabernacol', 'tabernacolul', 'la tabernacol', 'domnul suveran Iehova']) {
+            expect(normalizeSourceForMT(t)).to.equal(t);
+        }
+    });
+});
+
+describe('applyTermMappings — chapter and verse both spoken as number words (2026-12-03)', () => {
+    const { applyTermMappings } = require('../translation-post-processor');
+    it('"unu cu șase" rendered "one with six" becomes "1:6"', () => {
+        expect(applyTermMappings('read chapter one with six and ten', 'citim capitolul unu cu șase și zece'))
+            .to.equal('read chapter 1:6 and ten');
+    });
+    it('leaves number words alone when the source has no matching "word cu word"', () => {
+        expect(applyTermMappings('two with two', 'doi cu doi')).to.equal('two with two');
+        expect(applyTermMappings('one with six others', 'unul și cu șase alții')).to.equal('one with six others');
+        expect(applyTermMappings('multiply three by four', 'înmulțim trei cu patru')).to.equal('multiply three by four');
+        expect(applyTermMappings('one with six', 'unu cu șapte')).to.equal('one with six');
+        expect(applyTermMappings('one with six')).to.equal('one with six');
+    });
+    it('handles capitalised words and alternate Romanian forms', () => {
+        expect(applyTermMappings('Two with three says', 'două cu trei spune')).to.equal('2:3 says');
+    });
+});

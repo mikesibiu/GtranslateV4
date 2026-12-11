@@ -56,7 +56,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v238';
+const APP_VERSION = 'v239';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -1342,6 +1342,39 @@ io.on('connection', (socket) => {
         'Alzheimer',
         'efraimiții',
         'Zebah și Țalmuna',
+        // 2026-12-03 meeting (Ezekiel overview; Judges 11 / 1 Samuel; JW Library update).
+        // Bible names and places — single-token proper nouns per the exception above.
+        'Iefta',            // heard as "ied", "el dar"
+        'lui Iefta',
+        'fiica lui Iefta',
+        'Galaad',           // heard as "Galați" (a Romanian city) → "Galatia"
+        'bătrânii din Galaad',
+        'amoniți',          // heard as "amoniki"
+        'amoniților',
+        'Nebucadnețar',     // heard as "nebucranețar"
+        'heruvimi',         // heard as "Ferroli"
+        'heruvimii',
+        'Marcu',            // "Matei și Marcu" heard as "Matei Marta" ('Marta' is hinted above)
+        'cartea Ezechiel',  // bare 'Ezechiel' is hinted, yet heard as "este chel" → "is bald"
+        'Domnul Suveran Iehova', // heard as "domnul suveran eu Hora"
+        // Ezekiel 1 "heavenly chariot" — heard as "cardul ceresc", "nucar ceresc", "Karcher"
+        'carul ceresc',
+        'carul ceresc al lui Iehova',
+        'un car ceresc',
+        // "tabernacol" heard as "taverna porcului", "ca bernacol" → "pig tavern", "barnacle".
+        // Rare, distinctive 4-syllable noun, so early-commit risk is low (cf. 'încurajare').
+        'tabernacol',
+        'tabernacolul',
+        'tabernacolului',
+        'la tabernacol',
+        // JW terms — "Corpul de Guvernare" heard as "focului de jucătoare" → "fire of players";
+        // the app name heard as "jb librărie", "JW live", "JW Life Care"
+        'Corpul de Guvernare',
+        'Corpului de Guvernare',
+        'membru al Corpului de Guvernare',
+        'JW Library',
+        'aplicația JW Library',
+        'aplicației JW Library',
     ];
 
     // Helper function to update last activity time
