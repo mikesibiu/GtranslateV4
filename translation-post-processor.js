@@ -1825,8 +1825,38 @@ const RO_STT_REPAIRS_2026_12_03 = [
     // "JW live stream(ing)" is a plausible real phrase, so that one is left alone.
     ['<(aplicați(?:a|ei|i|ile|ilor)) (?:jb librărie|JW Life Care|JW live(?! stream))>', 'gi', '$1 JW Library'], // "JW Life Care app"
 ];
+// 2026-12-17 Thursday meeting (Ezekiel 6; neutrality talk; 1 Samuel 3 Bible study; announcements).
+// Each misheard form is not a Romanian word, or not valid in that position.
+const RO_STT_REPAIRS_2026_12_17 = [
+    ['<tavernator(ul|ului)?>', 'g', 'tabernacol$1'],                               // "Jehovah's tavern"
+    ['<Tavernator(ul|ului)?>', 'g', 'Tabernacol$1'],
+    ['<tavernacol(ul|ului)?>', 'g', 'tabernacol$1'],
+    ['<Tavernacol(ul|ului)?>', 'g', 'Tabernacol$1'],
+    ['<(tabernacol(?:ul|ului)?) din siloz>', 'gi', '$1 din Șilo'],               // "the tabernacle in the silo" (after the rules above)
+    // Grammatical but absurd ("worships him only on Mondays"); accepted, like "ajută Huawei".
+    ['<(i se închină) doar luni>', 'gi', '$1 doar lui'],
+    ['<(întâi|întâia) asta miel>', 'gi', '$1 Samuel'],                            // "first this lamb chapter 3"
+    ['<Piața de creștin>', 'g', 'Viața de creștin'],                              // "the Christian Square" (meeting part)
+    ['<piața de creștin>', 'g', 'viața de creștin'],
+    ['<șatrag>', 'gi', 'Șadrac'],                                                 // "Shatrag"
+    ['<a beat nego>', 'gi', 'Abed-Nego'],                                         // "Beat Nego"
+    ['<nebucnețar(ul|ului)?>', 'gi', 'Nebucadnețar$1'],                           // "the wicked king"
+    ['<nerutalitat(e|ea|ii)>', 'gi', 'neutralitat$1'],                            // "nerutality"
+    ['<ohni>', 'gi', 'Hofni'],                                                    // 1 Samuel 2 (Eli's son)
+    ['<incova>', 'gi', 'Iehova'],                                                 // name dropped in English
+    ['<(la) vizier>', 'gi', '$1 avizier'],                                          // "on the visor" (notice board)
+    ['<(lucrarea|lucrării|lucrare|activitatea|activității) de piedicare>', 'gi', '$1 de predicare'], // "the work of prevention"
+    ['<nestemat[ăe] de spirituale>', 'gi', 'nestemate spirituale'],               // "incredibly spiritual"
+    ['<(ceremonii(?:le|lor)?) naționalizate>', 'gi', '$1 naționaliste'],          // "nationalized ceremonies"
+    ['<serviciu sac>', 'gi', 'serviciu sacru'],                                   // Matthew 4:10 "do a favor"
+    ['<cal de salutări>', 'g', 'calde salutări'],                                 // "horse of Christian greetings"
+    ['<Cal de salutări>', 'g', 'Calde salutări'],
+    // "6 cu 8" heard as "șase cu optim" → "six with an optimist"; "cu optim" is not valid Romanian.
+    ['<(unu|doi|două|trei|patru|cinci|șase|șapte|opt|nouă|zece|\\d+) cu optim>', 'gi', '$1 cu opt'],
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
-    ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
+    ...RO_STT_REPAIRS_2026_12_17].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates
