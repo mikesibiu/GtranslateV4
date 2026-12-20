@@ -117,7 +117,9 @@ function applyTermMappings(text, sourceText = '') {
     // and must NOT be corrected. Do not add /i to either regex.
     // Confirmed failure: 2026-04-30 closing prayer — "Hopa să fi alături de noi" → "Hopa, be with us."
     // MT sometimes translates "Hopa" as "Oops" — catch both outputs.
-    if (/\bHopa\b/.test(sourceText)) {
+    // 2026-12-17: "Hopa am ajuns" (whoops, I have arrived) is the exclamation, not the name.
+    const hopaIsInterjection = /\bHopa\s+am ajuns(?![\p{L}\p{N}])/u.test(sourceText);
+    if (!hopaIsInterjection && /\bHopa\b/.test(sourceText)) {
         result = result.replace(/\bHopa\b/g, 'Jehovah');
         result = result.replace(/\bOops\b/g, 'Jehovah');
     }
@@ -1020,6 +1022,25 @@ function applyTermMappings(text, sourceText = '') {
             const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${RO_NUMBER_WORDS[ch - 1]})\\s+cu\\s+(?:${RO_NUMBER_WORDS[v - 1]})(?![\\p{L}\\p{N}])`, 'iu');
             return re.test(sourceText) ? `${ch}:${v}` : m;
         });
+    // 2026-12-17: "capitolul 3 de la versetele 15 la 18" -> "chapter 3 from verses 15 to 18" -> "3:15-18".
+    if (/\bcapitolul\s+\d+\s+de la versetele\s+\d+\s+la\s+\d+/i.test(sourceText)) {
+        result = result.replace(/\bchapter (\d+) (?:from|of) verses? (\d+) (?:to|through|and) (\d+)\b/gi, '$1:$2-$3');
+    }
+    // 2026-12-17: "cinci de la 1 la 4" (Ezekiel 5:1-4) -> "five from 1 to 4:00" -> "5:1-4".
+    {
+        const srcRange = sourceText.match(/(?<![\p{L}\p{N}])(unu|una|doi|două|doua|trei|patru|cinci|șase|sase|șapte|sapte|opt|nouă|noua|zece)\s+de la\s+(\d+)\s+la\s+(\d+)(?!\d)/iu);
+        if (srcRange) {
+            const srcN = RO_NUMBER_WORDS.findIndex(alts => alts.split('|').some(w => w === srcRange[1].toLowerCase())) + 1;
+            result = result.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) from (\d+) to (\d+)(?::00)?\b/gi,
+                (m, word, a, b) => (EN_NUMBER_WORDS.indexOf(word.toLowerCase()) + 1 === srcN && a === srcRange[2] && b === srcRange[3])
+                    ? `${srcN}:${a}-${b}` : m);
+        }
+    }
+    // 2026-12-17: Romanian decimal comma in money: "17095,74 RON" -> "17,095.74 RON".
+    if (/\bRON\b/.test(sourceText)) {
+        result = result.replace(/\b(\d+),(\d{2}) RON\b/g,
+            (m, intPart, dec) => intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + dec + ' RON');
+    }
     // Segment cut mid-citation: source ends on "39 cu" and the verse number arrives in the next
     // segment, so this one ends "Genesis 39 with". Close it as "Genesis 39:" instead.
     if (/\b\d+\s+cu\s*$/.test(sourceText)) {
@@ -1825,8 +1846,44 @@ const RO_STT_REPAIRS_2026_12_03 = [
     // "JW live stream(ing)" is a plausible real phrase, so that one is left alone.
     ['<(aplicați(?:a|ei|i|ile|ilor)) (?:jb librărie|JW Life Care|JW live(?! stream))>', 'gi', '$1 JW Library'], // "JW Life Care app"
 ];
+// 2026-12-17 Thursday meeting (Ezekiel 6; neutrality talk; 1 Samuel 3 Bible study; announcements).
+// Each misheard form is not a Romanian word, or not valid in that position.
+const RO_STT_REPAIRS_2026_12_17 = [
+    ['<tavernator(ul|ului)?>', 'g', 'tabernacol$1'],                               // "Jehovah's tavern"
+    ['<Tavernator(ul|ului)?>', 'g', 'Tabernacol$1'],
+    ['<tavernacol(ul|ului)?>', 'g', 'tabernacol$1'],
+    ['<Tavernacol(ul|ului)?>', 'g', 'Tabernacol$1'],
+    ['<(tabernacol(?:ul|ului)?) din siloz>', 'gi', '$1 din Șilo'],               // "the tabernacle in the silo" (after the rules above)
+    // Grammatical but absurd ("worships him only on Mondays"); accepted, like "ajută Huawei".
+    ['<(i se închină) doar luni>', 'gi', '$1 doar lui'],
+    ['<(întâi|întâia) asta miel>', 'gi', '$1 Samuel'],                            // "first this lamb chapter 3"
+    ['<Piața de creștin>', 'g', 'Viața de creștin'],                              // "the Christian Square" (meeting part)
+    ['<piața de creștin>', 'g', 'viața de creștin'],
+    ['<șatrag>', 'gi', 'Șadrac'],                                                 // "Shatrag"
+    ['<a beat nego>', 'gi', 'Abed-Nego'],                                         // "Beat Nego"
+    ['<nebucnețar(ul|ului)?>', 'gi', 'Nebucadnețar$1'],                           // "the wicked king"
+    ['<nerutalitat(e|ea|ii)>', 'gi', 'neutralitat$1'],                            // "nerutality"
+    ['<ohni>', 'gi', 'Hofni'],                                                    // 1 Samuel 2 (Eli's son)
+    ['<incova>', 'gi', 'Iehova'],                                                 // name dropped in English
+    ['<(la) vizier>', 'gi', '$1 avizier'],                                          // "on the visor" (notice board)
+    ['<(lucrarea|lucrării|lucrare|activitatea|activității) de piedicare>', 'gi', '$1 de predicare'], // "the work of prevention"
+    ['<nestemat[ăe] de spirituale>', 'gi', 'nestemate spirituale'],               // "incredibly spiritual"
+    ['<(ceremonii(?:le|lor)?) naționalizate>', 'gi', '$1 naționaliste'],          // "nationalized ceremonies"
+    ['<serviciu sac>', 'gi', 'serviciu sacru'],                                   // Matthew 4:10 "do a favor"
+    ['<cal de salutări>', 'g', 'calde salutări'],                                 // "horse of Christian greetings"
+    ['<Cal de salutări>', 'g', 'Calde salutări'],
+    // "6 cu 8" heard as "șase cu optim" → "six with an optimist"; "cu optim" is not valid Romanian.
+    ['<(unu|doi|două|trei|patru|cinci|șase|șapte|opt|nouă|zece|\\d+) cu optim>', 'gi', '$1 cu opt'],
+    // Eli, Samuel and Jephthah names heard wrongly (2026-12-17 second pass)
+    ['<(?:elly|ellie|ely)>', 'gi', 'Eli'],                                       // the priest Eli
+    ['<samuelina>', 'gi', 'Samuel'],
+    ['<efta>', 'g', 'Iefta'],                                                    // "fiica lui efta" (Jephthah)
+    // Interjection "Hopa" (whoops) before these words: "Ups" stops MT rendering it as the name
+    ['<Hopa>(?= am ajuns(?![\\p{L}\\p{N}]))', 'g', 'Ups'],
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
-    ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
+    ...RO_STT_REPAIRS_2026_12_17].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates

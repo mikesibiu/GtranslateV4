@@ -56,7 +56,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v239';
+const APP_VERSION = 'v240';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -1377,6 +1377,19 @@ io.on('connection', (socket) => {
         'JW Library',
         'aplicația JW Library',
         'aplicației JW Library',
+        // 2026-12-17 meeting (neutrality talk; 1 Samuel 3). Heard as "Piața de creștin" ("Christian
+        // Square"), "șatrag meșac și a beat nego", "ohni", "asta miel", "tavernator", "siloz".
+        'Viața de creștin',
+        'Șadrac',
+        'Meșac',
+        'Abed-Nego',
+        'Hofni și Fineas',
+        'întâi Samuel',
+        'tabernacolul din Șilo',
+        'serviciu sacru',
+        'neutralitatea creștină',
+        'Hofni',
+        'Șilo',
     ];
 
     // Helper function to update last activity time
