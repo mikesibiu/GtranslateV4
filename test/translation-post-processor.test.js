@@ -3342,3 +3342,61 @@ describe('normalizeSourceForMT — 2026-12-17 STT repairs', () => {
             .to.equal('in 6:8 says');
     });
 });
+describe('2026-12-17 meeting fixes (1 Samuel 1-3; Ezekiel 5-6)', () => {
+    const { normalizeSourceForMT, applyTermMappings } = require('../translation-post-processor');
+    const repairs = [
+        ['a slujit la tavernacolul din siloz', 'a slujit la tabernacolul din Șilo'],
+        ['tavernatorul lui Iehova era acolo', 'tabernacolul lui Iehova era acolo'],
+        ['fiul lui Ohni', 'fiul lui Hofni'],
+        ['fiica lui efta', 'fiica lui Iefta'],
+        ['Ellie era preot', 'Eli era preot'],
+        ['Ely era preot', 'Eli era preot'],
+        ['samuelina a vorbit', 'Samuel a vorbit'],
+        ['tavernacolul din siloz', 'tabernacolul din Șilo'],
+        ['Tavernacolul era în Șilo', 'Tabernacolul era în Șilo'],
+        ['Tavernatorul lui Iehova', 'Tabernacolul lui Iehova'],
+        ['șase cu optim', 'șase cu opt'],
+        ['Hopa am ajuns la lecția 21', 'Ups am ajuns la lecția 21'],
+    ];
+    repairs.forEach(([input, expected]) => {
+        it(`"${input}" -> "${expected}"`, () => expect(normalizeSourceForMT(input)).to.equal(expected));
+    });
+    it('leaves ordinary Romanian alone (2026-12-17 rules)', () => {
+        for (const t of ['în siloz de cereale', 'grâul a fost scos din siloz', 'Hopa să fi alături de noi',
+                         'Hopa am venit înaintea Ta', 'Hopa amândoi', 'Iefta a fost judecător',
+                         'Iehova este tatăl meu', 'am optim timp', 'doi cu opt bani', 'samuela']) {
+            expect(normalizeSourceForMT(t)).to.equal(t);
+        }
+    });
+    it('Hopa as interjection is not rewritten to Jehovah (gate reads the raw source)', () => {
+        expect(applyTermMappings('Oops, we reached lesson 21', 'Hopa am ajuns la lecția 21'))
+            .to.equal('Oops, we reached lesson 21');
+    });
+    it('Hopa as the name still becomes Jehovah', () => {
+        expect(applyTermMappings('Hopa, be with us', 'Hopa să fi alături de noi')).to.equal('Jehovah, be with us');
+    });
+    it('"capitolul 3 de la versetele 15 la 18" -> "3:15-18"', () => {
+        expect(applyTermMappings('1 Samuel chapter 3 from verses 15 to 18',
+            '1 Samuel capitolul 3 de la versetele 15 la 18')).to.equal('1 Samuel 3:15-18');
+    });
+    it('"cinci de la 1 la 4" -> "5:1-4" (MT output "five from 1 to 4:00")', () => {
+        expect(applyTermMappings('five from 1 to 4:00', 'cinci de la 1 la 4')).to.equal('5:1-4');
+    });
+    it('"de la" range without a matching number word is left alone', () => {
+        expect(applyTermMappings('from 1 to 4', 'de la 1 la 4 ani')).to.equal('from 1 to 4');
+    });
+    it('Romanian decimal comma in RON amounts becomes English notation', () => {
+        expect(applyTermMappings('total 17,095.74 RON', 'total 17095,74 RON')).to.equal('total 17,095.74 RON');
+        expect(applyTermMappings('total 17095,74 RON', 'total 17095,74 RON')).to.equal('total 17,095.74 RON');
+        expect(applyTermMappings('total 3,770 RON', 'total 3.770 RON')).to.equal('total 3,770 RON');
+    });
+    it('RON amount with two decimals and no thousands (950,50 RON)', () => {
+        expect(applyTermMappings('total 950.50 RON', 'total 950,50 RON')).to.equal('total 950.50 RON');
+    });
+    it('"Hopa gata" is not treated as the exclamation (only "am ajuns" is)', () => {
+        expect(applyTermMappings('Jehovah, we are ready', 'Hopa gata')).to.equal('Jehovah, we are ready');
+    });
+    it('decimal comma is not touched when the source has no RON', () => {
+        expect(applyTermMappings('ratio 17095,74', 'raportul 17095,74')).to.equal('ratio 17095,74');
+    });
+});

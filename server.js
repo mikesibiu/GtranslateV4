@@ -1388,6 +1388,8 @@ io.on('connection', (socket) => {
         'tabernacolul din Șilo',
         'serviciu sacru',
         'neutralitatea creștină',
+        'Hofni',
+        'Șilo',
     ];
 
     // Helper function to update last activity time
