@@ -1029,7 +1029,21 @@ function applyTermMappings(text, sourceText = '') {
     result = result.replace(/\bchapter (\d+),? (?:from )?verses? (\d+) (?:to|through) (\d+)\b/gi, (m, ch, from, to) =>
         new RegExp(`\\bcapitolul\\s+${ch}\\s+de la verset(?:ele|ul)\\s+${from}\\s+la\\s+${to}(?!\\d)`, 'i').test(sourceText)
             ? `${ch}:${from}-${to}` : m);
-    // Segment cut mid-citation: source ends on "39 cu" and the verse number arrives in the next
+    // "capitolul 10 cu versetele 34 și 35" → "chapter 10 with verses 34 and 35" (2026-12-20).
+    result = result.replace(/\b(chapter \d+),? with (verses? \d+)/gi, '$1, $2');
+    // "stâlp de tortură" is always "torture stake"; MT sometimes writes "cross" (2026-12-20).
+    // Not when the speaker also says "cruce": "pe un stâlp de tortură, nu pe o cruce" needs both words.
+    if (/st[âa]lp\p{L}*(?:\s+\p{L}+)?\s+de\s+tortur/iu.test(sourceText) && !/(?<!\p{L})cruc/iu.test(sourceText)) {
+        result = result.replace(/\b(his|her|their|your|my|our|the|a) cross\b/gi, '$1 torture stake')
+            .replace(/\b(their|your|our|the) crosses\b/gi, '$1 torture stakes');
+    }
+    // "plic" in a tea illustration is a tea bag, not an envelope (2026-12-20).
+    if (/(?<!\p{L})ceai/iu.test(sourceText) && /(?<!\p{L})(?:can[ăai]|căni|infuzi\p{L}*)(?!\p{L})/iu.test(sourceText)
+        && /(?<!\p{L})plic(?:ul|ului|uri|urile)?(?!\p{L})/iu.test(sourceText)
+        && !/(?<!\p{L})(?:scriso|contribuți|donați|ban[iu])/iu.test(sourceText)) {
+        result = result.replace(/\ban envelope\b/gi, 'a tea bag').replace(/\benvelope\b/gi, 'tea bag');
+    }
+    // Segment cut mid-citation: source ends on "39 cu\" and the verse number arrives in the next
     // segment, so this one ends "Genesis 39 with". Close it as "Genesis 39:" instead.
     if (/\b\d+\s+cu\s*$/.test(sourceText)) {
         result = result.replace(/\b(\d+)\s+(?:with|by)\s*$/, '$1:');
@@ -1871,9 +1885,67 @@ const RO_STT_REPAIRS_2026_12_17 = [
     // exclamation; dropped, because "Hopa"/"Oops" in the English is always turned into Jehovah.
     ['<Hopa (am ajuns la (?:lecția|paragraful|capitolul|pagina|versetul|întrebarea|cântarea))>', 'g', '$1'],
 ];
+// 2026-12-20 Sunday meeting (talk on God's way of thinking; Watchtower study on modern miracles).
+// Only forms that are not Romanian, or not valid in that position; garbled comments are left alone.
+const RO_STT_REPAIRS_2026_12_20 = [
+    // "sora Lili" (calling on a sister) was shown as "oral sex Lili". Listed names
+    // only: STT capitalises ordinary words too, and the phrase itself can be genuine. Add names as they appear.
+    ['<[sS]ex oral (Lili|Alina|Maria|Mioara|Betty|Angelica|Elena|Rodica|Nica|Adina|Adelina|Sorina|Ioana|Mădălina)>', 'g', 'sora $1'],
+    // Iehova
+    ['<Iva nu te consideră>', 'g', 'Iehova nu te consideră'],
+    ['<(miracole(?:le)?) pe care le face Eva>', 'g', '$1 pe care le face Iehova'],  // "miracles that Eve performs"
+    ['<prin puterea lui YouTube>', 'gi', 'prin puterea lui Iehova'],
+    ['<pe cova>', 'g', 'pe Iehova'],                                             // "they love the cova"
+    ['<lui hovas>', 'g', 'lui Iehova'],
+    ['<(poporul(?:ui)?) Ova>', 'gi', '$1 lui Iehova'],
+    ['<eu E o va voi>', 'g', 'eu Iehova voi'],                                  // Isaiah 60:22
+    ['<lucrăm în unitate cu epoca>', 'gi', 'lucrăm în unitate cu Iehova'],
+    ['<colului Iehova>', 'g', 'cu al lui Iehova'],
+    // "nu" heard as "noi", which reverses the meaning. Anchored to the words heard: "noi" is also "new"
+    // ("legile noi favorizează…") and follows prepositions ("la noi").
+    ['<(adică) noi favorizează pe>', 'gi', '$1 nu favorizează pe'],                              // "we favor people based on race"
+    ['<(corinteni) noi împiedică pe>', 'gi', '$1 nu îi împiedică pe'],
+    // JW terms and Bible names
+    ['<(spiritul(?:ui)?) stâng>', 'gi', '$1 sfânt'],                            // "the left spirit"
+    ['<târg de tortură>', 'gi', 'stâlp de tortură'],                            // "a torture fair"
+    ['<stâlpile tortură>', 'gi', 'stâlpul de tortură'],
+    ['<i ați stâlp curgător tură>', 'gi', 'ia ți stâlpul de tortură'],
+    ['<devine și boli ale lui (Isus|Iisus)>', 'gi', 'devin discipoli ai lui $1'],  // "diseases of Jesus"
+    ['<(vestitor(?:i|ii)?) a irigatului>', 'gi', '$1 ai Regatului'],            // "Heralds of the Irrigated Land"
+    ['<nisipoli>', 'gi', 'discipoli'],                                          // "true sands of Christ"
+    ['<Cola lui Dumnezeu>', 'g', 'colaboratorii lui Dumnezeu'],
+    ['<colaborator ai lui>', 'gi', 'colaboratori ai lui'],
+    ['<rege pe Dafin>', 'g', 'rege pe David'],
+    ['<Turnul de veche>', 'gi', 'Turnul de veghe'],
+    ['<slaufidel>', 'gi', 'sclavul fidel'],
+    ['<în Battle>', 'g', 'în Betel'],
+    ['<Profetul mic a prezis>', 'gi', 'Profetul Mica a prezis'],                // "the little prophet"
+    ['<(?:gamail|gamariel)>', 'gi', 'Gamaliel'],
+    ['<(?:ertul|terțul) Iani>', 'gi', 'Tertulian'],
+    ['<un(?:ul|ui) (?:corindeni|corinteni)>', 'gi', '1 Corinteni'],
+    ['<(creștini(?:i|lor)?) din secolul al VIII>(?![ -]lea)', 'gi', '$1 din secolul întâi'],
+    ['<Isaia 55 cu 89>', 'gi', 'Isaia 55 cu 8 și 9'],                           // the chapter has 13 verses
+    ['<2 cu 20%(?= să mănânce)', 'g', '2 cu 24'],                               // Ecclesiastes 2:24
+    // Other words
+    ['<în pofida piersicilor>', 'gi', 'în pofida persecuției'],                 // "despite peaches"
+    ['<împofida>', 'gi', 'în pofida'],
+    ['<confruntat cu o poziție strânge>', 'gi', 'confruntat cu opoziție strânge'],
+    ['<avut mereu o poziție din partea>', 'gi', 'avut mereu opoziție din partea'],
+    ['<poziția din partea autorităților>', 'gi', 'opoziția din partea autorităților'],
+    ['<să vănuiți>', 'gi', 'să vă înnoiți'],                                    // Ephesians 4:23
+    ['<(împărț(?:eau|ea)) bonurile>', 'gi', '$1 bunurile'],                     // "shared the vouchers"
+    ['<pe cei Slavi>', 'g', 'pe cei slabi'],                                    // 1 Thessalonians 5:14
+    ['<acest miei>', 'gi', 'acest miracol'],
+    ['<formă a lucrării de editare>', 'gi', 'formă a lucrării de predicare'],
+    ['<uniți în nud doar>', 'gi', 'uniți nu doar'],                             // "united in the nude only"
+    ['<maronie cu ceea>', 'gi', 'în armonie cu ceea'],                          // "live brown with"
+    ['<apăsimativ>', 'gi', 'aproximativ'],
+    ['<erau aproximativ cinci minute slujitorii>', 'gi', 'erau aproximativ cinci mii de slujitori'],
+    ['<același sentimente>', 'gi', 'aceleași sentimente'],
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
-    ...RO_STT_REPAIRS_2026_12_17].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates

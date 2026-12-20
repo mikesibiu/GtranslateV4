@@ -56,7 +56,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v242';
+const APP_VERSION = 'v243';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -1393,6 +1393,12 @@ io.on('connection', (socket) => {
         'marele preot Eli',   // heard as "Elly", "Ellie", "ely"
         'marelui preot Eli',
         'fiii lui Eli',
+        // 2026-12-20 meeting. Heard as "târg de tortură", "spiritul stâng", "a irigatului", "Cola lui".
+        'stâlpul de tortură',
+        'vestitori ai Regatului',
+        'colaboratori ai lui Dumnezeu',
+        'discipoli ai lui Isus',
+        'în pofida persecuției',
     ];
 
     // Helper function to update last activity time
@@ -1698,7 +1704,8 @@ io.on('connection', (socket) => {
                 emitted = applyTermMappings(emitted, fullText);
             }
             emitted = verifyReligiousTerms(emitted, fullText, targetLanguage);
-            emitted = preserveSourceNumbers(newText, emitted);
+            // Compare with the repaired source, which is what MT saw; the raw one would undo number repairs.
+            emitted = preserveSourceNumbers(sourceLangBase === 'ro' ? normalizeSourceForMT(newText) : newText, emitted);
             emitted = preserveDates(newText, emitted);
             if (targetLanguage.split('-')[0] === 'en') {
                 emitted = cleanEnglishOutput(emitted, sourceLangBase === 'ro');
