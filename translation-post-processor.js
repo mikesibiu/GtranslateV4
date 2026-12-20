@@ -17,7 +17,7 @@ const CITATION_FOLLOWERS = new Set(['and', 'or', 'says', 'said', 'reads', 'tells
     'is', 'was', 'in', 'to', 'for', 'as', 'will', 'describes', 'mentions', 'teaches', 'promises',
     'reminds', 'encourages', 'helps', 'from', 'about', 'you', 'he', 'she', 'they']);
 const EN_NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const RO_NUMBER_WORDS = ['unu|una|întâi', 'doi|două|doua', 'trei', 'patru', 'cinci', 'șase|sase', 'șapte|sapte', 'opt',
+const RO_NUMBER_WORDS = ['unu|una|întâi', 'doi|două|doua', 'trei', 'patru', 'cinci', 'șase|sase', 'șapte|sapte', 'opt|optim',
     'nouă|noua', 'zece', 'unsprezece', 'doisprezece|douăsprezece'];
 
 /**
@@ -117,9 +117,9 @@ function applyTermMappings(text, sourceText = '') {
     // and must NOT be corrected. Do not add /i to either regex.
     // Confirmed failure: 2026-04-30 closing prayer — "Hopa să fi alături de noi" → "Hopa, be with us."
     // MT sometimes translates "Hopa" as "Oops" — catch both outputs.
-    // 2026-12-17: "Hopa am ajuns" (whoops, I have arrived) is the exclamation, not the name.
-    const hopaIsInterjection = /\bHopa\s+am ajuns(?![\p{L}\p{N}])/u.test(sourceText);
-    if (!hopaIsInterjection && /\bHopa\b/.test(sourceText)) {
+    // The exclamation ("Hopa am ajuns la lecția 21") is dropped before MT (RO_STT_REPAIRS_2026_12_17),
+    // so any "Hopa"/"Oops" that reaches here from a capitalised source "Hopa" is the name.
+    if (/\bHopa\b/.test(sourceText)) {
         result = result.replace(/\bHopa\b/g, 'Jehovah');
         result = result.replace(/\bOops\b/g, 'Jehovah');
     }
@@ -1000,7 +1000,7 @@ function applyTermMappings(text, sourceText = '') {
     }
     // Chapter spoken as a word: "maleahi trei cu 16" → "Malachi three with 16" (2026-11-22).
     // Converted only when the source has that same number word joined by "cu" to that verse.
-    result = result.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:with|by|and|through)\s+(\d+)\b/gi,
+    result = result.replace(/(?<!\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\s-])\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:with|by|and|through)\s+(\d+)\b/gi,
         (m, word, verse) => {
             const n = EN_NUMBER_WORDS.indexOf(word.toLowerCase()) + 1;
             const roWords = RO_NUMBER_WORDS[n - 1];
@@ -1008,10 +1008,11 @@ function applyTermMappings(text, sourceText = '') {
             return re.test(sourceText) ? `${n}:${verse}` : m;
         });
     // Chapter AND verse both spoken as words: "unu cu șase" → "one with six" (2026-12-03).
-    // Only "with" (arithmetic uses "by"), only distinct numbers ("doi cu doi" = "two by two"),
+    // "by" is also arithmetic, so it counts only after "în/din/capitolul" ("în șase cu opt" →
+    // "in six by eight", seen from Google 2026-12-20). Only distinct numbers ("doi cu doi" = "two by two"),
     // and only when the source joins those same two number words with "cu".
-    result = result.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+with\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
-        (m, chWord, vWord, offset, rest) => {
+    result = result.replace(/(?<!\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\s-])\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(with|by)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
+        (m, chWord, joiner, vWord, offset, rest) => {
             const ch = EN_NUMBER_WORDS.indexOf(chWord.toLowerCase()) + 1;
             const v = EN_NUMBER_WORDS.indexOf(vWord.toLowerCase()) + 1;
             if (ch === v) return m;
@@ -1019,28 +1020,15 @@ function applyTermMappings(text, sourceText = '') {
             // convert when the next English word is absent or one that can follow a citation.
             const next = (rest.slice(offset + m.length).match(/^\s*([A-Za-z]+)/) || [])[1];
             if (next && !CITATION_FOLLOWERS.has(next.toLowerCase())) return m;
-            const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${RO_NUMBER_WORDS[ch - 1]})\\s+cu\\s+(?:${RO_NUMBER_WORDS[v - 1]})(?![\\p{L}\\p{N}])`, 'iu');
+            const lead = joiner.toLowerCase() === 'by' ? '(?:în|din|capitolul)\\s+' : '';
+            const re = new RegExp(`(?<![\\p{L}\\p{N}])${lead}(?:${RO_NUMBER_WORDS[ch - 1]})\\s+cu\\s+(?:${RO_NUMBER_WORDS[v - 1]})(?![\\p{L}\\p{N}])`, 'iu');
             return re.test(sourceText) ? `${ch}:${v}` : m;
         });
-    // 2026-12-17: "capitolul 3 de la versetele 15 la 18" -> "chapter 3 from verses 15 to 18" -> "3:15-18".
-    if (/\bcapitolul\s+\d+\s+de la versetele\s+\d+\s+la\s+\d+/i.test(sourceText)) {
-        result = result.replace(/\bchapter (\d+) (?:from|of) verses? (\d+) (?:to|through|and) (\d+)\b/gi, '$1:$2-$3');
-    }
-    // 2026-12-17: "cinci de la 1 la 4" (Ezekiel 5:1-4) -> "five from 1 to 4:00" -> "5:1-4".
-    {
-        const srcRange = sourceText.match(/(?<![\p{L}\p{N}])(unu|una|doi|două|doua|trei|patru|cinci|șase|sase|șapte|sapte|opt|nouă|noua|zece)\s+de la\s+(\d+)\s+la\s+(\d+)(?!\d)/iu);
-        if (srcRange) {
-            const srcN = RO_NUMBER_WORDS.findIndex(alts => alts.split('|').some(w => w === srcRange[1].toLowerCase())) + 1;
-            result = result.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) from (\d+) to (\d+)(?::00)?\b/gi,
-                (m, word, a, b) => (EN_NUMBER_WORDS.indexOf(word.toLowerCase()) + 1 === srcN && a === srcRange[2] && b === srcRange[3])
-                    ? `${srcN}:${a}-${b}` : m);
-        }
-    }
-    // 2026-12-17: Romanian decimal comma in money: "17095,74 RON" -> "17,095.74 RON".
-    if (/\bRON\b/.test(sourceText)) {
-        result = result.replace(/\b(\d+),(\d{2}) RON\b/g,
-            (m, intPart, dec) => intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + dec + ' RON');
-    }
+    // "capitolul 3 de la versetele 15 la 18" → "chapter 3 from verses 15 to 18" → "3:15-18" (2026-12-17).
+    // Only when the source has that same chapter and range, so other citations are left alone.
+    result = result.replace(/\bchapter (\d+),? (?:from )?verses? (\d+) (?:to|through) (\d+)\b/gi, (m, ch, from, to) =>
+        new RegExp(`\\bcapitolul\\s+${ch}\\s+de la verset(?:ele|ul)\\s+${from}\\s+la\\s+${to}(?!\\d)`, 'i').test(sourceText)
+            ? `${ch}:${from}-${to}` : m);
     // Segment cut mid-citation: source ends on "39 cu" and the verse number arrives in the next
     // segment, so this one ends "Genesis 39 with". Close it as "Genesis 39:" instead.
     if (/\b\d+\s+cu\s*$/.test(sourceText)) {
@@ -1855,17 +1843,18 @@ const RO_STT_REPAIRS_2026_12_17 = [
     ['<Tavernacol(ul|ului)?>', 'g', 'Tabernacol$1'],
     ['<(tabernacol(?:ul|ului)?) din siloz>', 'gi', '$1 din Șilo'],               // "the tabernacle in the silo" (after the rules above)
     // Grammatical but absurd ("worships him only on Mondays"); accepted, like "ajută Huawei".
-    ['<(i se închină) doar luni>', 'gi', '$1 doar lui'],
+    ['<(i se închină) doar luni>(?! (?:și|sau|până|marți|miercuri|joi|vineri|sâmbăt|duminic|diminea|seara))', 'gi', '$1 doar lui'],
     ['<(întâi|întâia) asta miel>', 'gi', '$1 Samuel'],                            // "first this lamb chapter 3"
-    ['<Piața de creștin>', 'g', 'Viața de creștin'],                              // "the Christian Square" (meeting part)
+    ['<Piața de ([cC]reștin)>', 'g', 'Viața de $1'],                              // "the Christian Square" (meeting part)
     ['<piața de creștin>', 'g', 'viața de creștin'],
     ['<șatrag>', 'gi', 'Șadrac'],                                                 // "Shatrag"
     ['<a beat nego>', 'gi', 'Abed-Nego'],                                         // "Beat Nego"
-    ['<nebucnețar(ul|ului)?>', 'gi', 'Nebucadnețar$1'],                           // "the wicked king"
+    ['<nebucne[țt]ar(ul|ului)?>', 'gi', 'Nebucadnețar$1'],                           // "the wicked king"
     ['<nerutalitat(e|ea|ii)>', 'gi', 'neutralitat$1'],                            // "nerutality"
     ['<ohni>', 'gi', 'Hofni'],                                                    // 1 Samuel 2 (Eli's son)
-    ['<incova>', 'gi', 'Iehova'],                                                 // name dropped in English
-    ['<(la) vizier>', 'gi', '$1 avizier'],                                          // "on the visor" (notice board)
+    ['<incova>', 'g', 'Iehova'],                                                 // name dropped in English
+    // A vizier is also an official (Joseph, Esther), so not when the utterance is about a court.
+    ['(?<!(?:faraon|Iosif|Egipt|Ester|Haman|Mardoheu|Daniel|rege|împărat).*)<(la) vizier>(?!.*(?:faraon|Iosif|Egipt|Ester|Haman|Mardoheu|Daniel|rege|împărat))', 'gi', '$1 avizier'],                                          // "on the visor" (notice board)
     ['<(lucrarea|lucrării|lucrare|activitatea|activității) de piedicare>', 'gi', '$1 de predicare'], // "the work of prevention"
     ['<nestemat[ăe] de spirituale>', 'gi', 'nestemate spirituale'],               // "incredibly spiritual"
     ['<(ceremonii(?:le|lor)?) naționalizate>', 'gi', '$1 naționaliste'],          // "nationalized ceremonies"
@@ -1873,13 +1862,14 @@ const RO_STT_REPAIRS_2026_12_17 = [
     ['<cal de salutări>', 'g', 'calde salutări'],                                 // "horse of Christian greetings"
     ['<Cal de salutări>', 'g', 'Calde salutări'],
     // "6 cu 8" heard as "șase cu optim" → "six with an optimist"; "cu optim" is not valid Romanian.
-    ['<(unu|doi|două|trei|patru|cinci|șase|șapte|opt|nouă|zece|\\d+) cu optim>', 'gi', '$1 cu opt'],
-    // Eli, Samuel and Jephthah names heard wrongly (2026-12-17 second pass)
-    ['<(?:elly|ellie|ely)>', 'gi', 'Eli'],                                       // the priest Eli
-    ['<samuelina>', 'gi', 'Samuel'],
-    ['<efta>', 'g', 'Iefta'],                                                    // "fiica lui efta" (Jephthah)
-    // Interjection "Hopa" (whoops) before these words: "Ups" stops MT rendering it as the name
-    ['<Hopa>(?= am ajuns(?![\\p{L}\\p{N}]))', 'g', 'Ups'],
+    ['<(unu|una|doi|două|trei|patru|cinci|șase|sase|șapte|sapte|opt|nouă|zece|unsprezece|doisprezece|douăsprezece|\\d+) cu optim>', 'gi', '$1 cu opt'],
+    // Elly, Ellie and Samuelina are also real people's names, so only the unmistakable forms.
+    ['<(preot|preotul|preotului) (?:elly|ellie|ely)>', 'gi', '$1 Eli'],
+    ['(?<!(?:sora|surorii) )<samuelina>', 'g', 'Samuel'],                         // "prin intermediul samuelina"
+    ['<lui efta>', 'g', 'lui Iefta'],                                            // "fiica lui efta" (Jephthah)
+    // "Hopa" is normally "Iehova" misheard. Only before a place in the material is it the
+    // exclamation; dropped, because "Hopa"/"Oops" in the English is always turned into Jehovah.
+    ['<Hopa (am ajuns la (?:lecția|paragraful|capitolul|pagina|versetul|întrebarea|cântarea))>', 'g', '$1'],
 ];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
@@ -1960,6 +1950,10 @@ function cleanEnglishOutput(text, sourceIsRomanian = true) {
         });
         // "simplu ca bună ziua" = "plain as day", which MT renders literally.
         s = s.replace(/\bsimple as (?:hello|good day|good morning)\b/gi, 'plain as day');
+        // Romanian money notation: "17.095,74 RON" / "17095,74 RON" → "17,095.74 RON" (2026-12-17).
+        // Done here, after preserveSourceNumbers, which puts the source's own notation back.
+        s = s.replace(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?= (?:RON|lei|euros?)\b)/gi, (m, whole, dec) =>
+            `${whole.replace(/\./g, '').replace(/\B(?=(\d{3})+$)/g, ',')}.${dec}`);
     }
     return s;
 }

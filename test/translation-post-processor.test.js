@@ -3338,65 +3338,78 @@ describe('normalizeSourceForMT — 2026-12-17 STT repairs', () => {
         }
     });
     it('repaired "șase cu opt" then reads as a citation', () => {
-        expect(applyTermMappings('in six with eight says', normalizeSourceForMT('în șase cu optim spune')))
-            .to.equal('in 6:8 says');
+        // production passes the RAW source here, not the repaired one
+        expect(applyTermMappings('in six with eight says', 'în șase cu optim spune')).to.equal('in 6:8 says');
     });
 });
-describe('2026-12-17 meeting fixes (1 Samuel 1-3; Ezekiel 5-6)', () => {
-    const { normalizeSourceForMT, applyTermMappings } = require('../translation-post-processor');
+
+describe('v241: 2026-12-17 fixes corrected, through the full live path', () => {
+    const { normalizeSourceForMT, applyTermMappings, verifyReligiousTerms, preserveSourceNumbers,
+        preserveDates, cleanEnglishOutput } = require('../translation-post-processor');
+    // Same order and same (raw) source as performTranslation in server.js. `mt` is Google's output.
+    const live = (src, mt) => {
+        let s = applyTermMappings(mt, src);
+        s = verifyReligiousTerms(s, src, 'en');
+        s = preserveSourceNumbers(src, s);
+        s = preserveDates(src, s);
+        return cleanEnglishOutput(s, true);
+    };
     const repairs = [
-        ['a slujit la tavernacolul din siloz', 'a slujit la tabernacolul din Șilo'],
-        ['tavernatorul lui Iehova era acolo', 'tabernacolul lui Iehova era acolo'],
-        ['fiul lui Ohni', 'fiul lui Hofni'],
+        ['Hopa am ajuns la lecția numărul 21', 'am ajuns la lecția numărul 21'],
+        ['marelui preot Ely', 'marelui preot Eli'],
+        ['prin intermediul samuelina', 'prin intermediul Samuel'],
         ['fiica lui efta', 'fiica lui Iefta'],
-        ['Ellie era preot', 'Eli era preot'],
-        ['Ely era preot', 'Eli era preot'],
-        ['samuelina a vorbit', 'Samuel a vorbit'],
-        ['tavernacolul din siloz', 'tabernacolul din Șilo'],
-        ['Tavernacolul era în Șilo', 'Tabernacolul era în Șilo'],
-        ['Tavernatorul lui Iehova', 'Tabernacolul lui Iehova'],
-        ['șase cu optim', 'șase cu opt'],
-        ['Hopa am ajuns la lecția 21', 'Ups am ajuns la lecția 21'],
+        ['despre Piața de Creștin', 'despre Viața de Creștin'],
+        ['regele nebucnetar', 'regele Nebucadnețar'],
+        ['citim în sase cu optim', 'citim în sase cu opt'],
     ];
     repairs.forEach(([input, expected]) => {
-        it(`"${input}" -> "${expected}"`, () => expect(normalizeSourceForMT(input)).to.equal(expected));
+        it(`repairs "${input}"`, () => {
+            expect(normalizeSourceForMT(input)).to.equal(expected);
+            expect(normalizeSourceForMT(expected)).to.equal(expected);
+        });
     });
-    it('leaves ordinary Romanian alone (2026-12-17 rules)', () => {
-        for (const t of ['în siloz de cereale', 'grâul a fost scos din siloz', 'Hopa să fi alături de noi',
-                         'Hopa am venit înaintea Ta', 'Hopa amândoi', 'Iefta a fost judecător',
-                         'Iehova este tatăl meu', 'am optim timp', 'doi cu opt bani', 'samuela']) {
-            expect(normalizeSourceForMT(t)).to.equal(t);
-        }
+    ['Hopa am ajuns să te cunoaștem', 'Hopa am ajuns la tine în rugăciune', 'Hopa să fi alături de noi',
+        'sora Elly a comentat', 'sora Ellie Popescu', 'Ely a răspuns', 'sora Samuelina Pop', 'sora samuelina',
+        'familia Efta', 'a mers la vizier și i-a spus lui faraon', 'Iosif a ajuns la vizier', 'Incova',
+        'i se închină doar luni și marți', 'doi cu optimism'].forEach(t => {
+        it(`leaves "${t}" alone`, () => expect(normalizeSourceForMT(t)).to.equal(t));
     });
-    it('Hopa as interjection is not rewritten to Jehovah (gate reads the raw source)', () => {
-        expect(applyTermMappings('Oops, we reached lesson 21', 'Hopa am ajuns la lecția 21'))
-            .to.equal('Oops, we reached lesson 21');
+
+    it('never loses Jehovah\'s name in a prayer', () => {
+        expect(live('Hopa am ajuns să te cunoaștem', 'Oops, we have come to know you')).to.equal('Jehovah, we have come to know you');
+        expect(live('Hopa să fi alături de noi Hopa am ajuns la lecția 21', 'Hopa, be with us. We have reached lesson 21'))
+            .to.equal('Jehovah, be with us. We have reached lesson 21');
     });
-    it('Hopa as the name still becomes Jehovah', () => {
-        expect(applyTermMappings('Hopa, be with us', 'Hopa să fi alături de noi')).to.equal('Jehovah, be with us');
+    it('converts a chapter and verse range only when the source has that same one', () => {
+        expect(live('1 Samuel capitolul 3 de la versetele 15 la 18', '1 Samuel chapter 3 from verses 15 to 18')).to.equal('1 Samuel 3:15-18');
+        expect(live('capitolul 5 versetele 2 la 9 apoi capitolul 3 de la versetele 15 la 18',
+            'chapter 5 verses 2 to 9 then chapter 3 from verses 15 to 18')).to.equal('chapter 5 verses 2 to 9 then 3:15-18');
+        expect(live('capitolul 5 din versetele 2 și 9 apoi capitolul 3 de la versetele 15 la 18',
+            'chapter 5 of verses 2 and 9 then chapter 3 from verses 15 to 18')).to.equal('chapter 5 of verses 2 and 9 then 3:15-18');
     });
-    it('"capitolul 3 de la versetele 15 la 18" -> "3:15-18"', () => {
-        expect(applyTermMappings('1 Samuel chapter 3 from verses 15 to 18',
-            '1 Samuel capitolul 3 de la versetele 15 la 18')).to.equal('1 Samuel 3:15-18');
+    [['copii trei de la 5 la 7 ani', 'children three from 5 to 7 years old'],
+        ['cinci de la 1 la 4:00 arată', 'five from 1 to 4:00 shows'],
+        ['Isaia douăzeci și cinci cu 4', 'Isaiah twenty-five with 4']].forEach(([src, mt]) => {
+        it(`does not turn "${src}" into a wrong citation`, () => expect(live(src, mt)).to.equal(mt));
     });
-    it('"cinci de la 1 la 4" -> "5:1-4" (MT output "five from 1 to 4:00")', () => {
-        expect(applyTermMappings('five from 1 to 4:00', 'cinci de la 1 la 4')).to.equal('5:1-4');
+    it('reads "șase cu optim" as 6:8', () => {
+        expect(live('citim în șase cu optim', 'we read in six with eight')).to.equal('we read in 6:8');
+        // Google's real output, 2026-12-20
+        expect(live('Judecata în șase cu optim vă va spune', 'The judgment in six by eight will tell you')).to.equal('The judgment in 6:8 will tell you');
+        expect(live('înmulțim trei cu patru', 'we multiply three by four')).to.equal('we multiply three by four');
     });
-    it('"de la" range without a matching number word is left alone', () => {
-        expect(applyTermMappings('from 1 to 4', 'de la 1 la 4 ani')).to.equal('from 1 to 4');
+    it('keeps Google\'s real wording for the other 2026-12-17 phrases correct', () => {
+        expect(live('citim din întâi Samuel capitolul 3 de la versetele 15 la 18', "Let's read from 1 Samuel chapter 3, verses 15 to 18."))
+            .to.equal("Let's read from 1 Samuel 3:15-18.");
+        expect(live('au fost de 17095,74 RON', 'were 17095.74 RON')).to.equal('were 17,095.74 RON');
     });
-    it('Romanian decimal comma in RON amounts becomes English notation', () => {
-        expect(applyTermMappings('total 17,095.74 RON', 'total 17095,74 RON')).to.equal('total 17,095.74 RON');
-        expect(applyTermMappings('total 17095,74 RON', 'total 17095,74 RON')).to.equal('total 17,095.74 RON');
-        expect(applyTermMappings('total 3,770 RON', 'total 3.770 RON')).to.equal('total 3,770 RON');
-    });
-    it('RON amount with two decimals and no thousands (950,50 RON)', () => {
-        expect(applyTermMappings('total 950.50 RON', 'total 950,50 RON')).to.equal('total 950.50 RON');
-    });
-    it('"Hopa gata" is not treated as the exclamation (only "am ajuns" is)', () => {
-        expect(applyTermMappings('Jehovah, we are ready', 'Hopa gata')).to.equal('Jehovah, we are ready');
-    });
-    it('decimal comma is not touched when the source has no RON', () => {
-        expect(applyTermMappings('ratio 17095,74', 'raportul 17095,74')).to.equal('ratio 17095,74');
+    [['a fost de 17095,74 RON', 'was 17095,74 RON', 'was 17,095.74 RON'],
+        ['a fost de 17095,74 RON', 'was 17,095.74 RON', 'was 17,095.74 RON'],
+        ['a fost de 17.095,74 RON', 'was 17.095,74 RON', 'was 17,095.74 RON'],
+        ['a costat 950,50 lei', 'cost 950.50 lei', 'cost 950.50 lei'],
+        ['a fost de 3.770 RON', 'was 3,770 RON', 'was 3,770 RON'],
+        ['totalul 3044 RON', 'the total 3044 RON', 'the total 3044 RON']].forEach(([src, mt, want]) => {
+        it(`money: "${src}" with "${mt}" -> "${want}"`, () => expect(live(src, mt)).to.equal(want));
     });
 });
