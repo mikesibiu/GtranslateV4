@@ -23,6 +23,11 @@ conducatori continua continuă conține curaj curată decizia dedici dezvăluie 
 mesajul murim natură observa observă participa perioada persevera predică predica predicam pregăti prețuiește prețuim
 privire realiza respectă respecta respectam scris situația sluji susține turnul târziu începe""".split()
 
+# 2026-12-20 (approved by the owner): these Romanian forms carry an article or a case that one
+# fixed English word cannot: "love wife", "God's point of the family" (punct de vedere),
+# "in people lives", "raises the death". Matched exactly, accents included.
+REMOVE_EXACT = {'soția', 'punctul', 'oamenilor', 'morții'}
+
 FIX = {  # wrong word form / wrong sense / mid-sentence capital → corrected target
     'fidel': 'faithful', 'prevăzător': 'discreet', 'bătrânilor': 'elders', 'batranii': 'elders', 'batrani': 'elders',
     'sfaturi': 'advice', 'întrebări': 'questions', 'cărți': 'books', 'schimbări': 'changes',
@@ -51,7 +56,7 @@ for a, b in src:
     if (a, b) in seen: continue
     seen.add((a, b))
     k = strip(a)
-    if ' ' not in a and k in remove: removed.append((a, b)); continue
+    if ' ' not in a and (k in remove or a in REMOVE_EXACT): removed.append((a, b)); continue
     if ' ' not in a and k in fix and b != fix[k]: fixed.append((a, b, fix[k])); b = fix[k]
     out.append((a, b))
 have = {a.lower() for a, _ in out}
