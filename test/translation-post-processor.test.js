@@ -3413,3 +3413,85 @@ describe('v241: 2026-12-17 fixes corrected, through the full live path', () => {
         it(`money: "${src}" with "${mt}" -> "${want}"`, () => expect(live(src, mt)).to.equal(want));
     });
 });
+
+describe('v243: 2026-12-20 Sunday meeting', () => {
+    const { normalizeSourceForMT, applyTermMappings, verifyReligiousTerms, preserveSourceNumbers,
+        preserveDates, cleanEnglishOutput } = require('../translation-post-processor');
+    // Same order and sources as performTranslation in server.js.
+    const live = (src, mt) => {
+        let s = applyTermMappings(mt, src);
+        s = verifyReligiousTerms(s, src, 'en');
+        s = preserveSourceNumbers(normalizeSourceForMT(src), s);
+        s = preserveDates(src, s);
+        return cleanEnglishOutput(s, true);
+    };
+    const cases = [
+        ['sex oral Lili atunci deși tendința', 'sora Lili atunci deși tendința'],
+        ['miracolele pe care le face Eva la care noi participăm', 'miracolele pe care le face Iehova la care noi participăm'],
+        ['prin puterea lui YouTube am', 'prin puterea lui Iehova am'],
+        ['Îl iubesc pe cova și au încredere', 'Îl iubesc pe Iehova și au încredere'],
+        ['cu ajutorul lui hovas', 'cu ajutorul lui Iehova'],
+        ['în cadrul Poporului Ova prin armonia', 'în cadrul Poporului lui Iehova prin armonia'],
+        ['eu E o va voi grăbi lucrul acesta', 'eu Iehova voi grăbi lucrul acesta'],
+        ['Adică noi favorizează pe oameni', 'Adică nu favorizează pe oameni'],
+        ['în întâi Corinteni noi împiedică pe oamenii sinceri', 'în întâi Corinteni nu îi împiedică pe oamenii sinceri'],
+        ['adică cu spiritul stâng', 'adică cu spiritul sfânt'],
+        ['oameni devine și boli ale lui Isus', 'oameni devin discipoli ai lui Isus'],
+        ['drept nisipoli adevărați ai lui Hristos', 'drept discipoli adevărați ai lui Hristos'],
+        ['a devenit Vestitorii a irigatului', 'a devenit Vestitorii ai Regatului'],
+        ['ca rege pe Dafin', 'ca rege pe David'],
+        ['creștinii din secolul al VIII s au confruntat cu o poziție strânge', 'creștinii din secolul întâi s au confruntat cu opoziție strânge'],
+        ['Isaia 55 cu 89', 'Isaia 55 cu 8 și 9'],
+        ['în pofida piersicilor', 'în pofida persecuției'],
+        ['citim unul corindeni capitolul 3', 'citim 1 Corinteni capitolul 3'],
+        ['să i sprijiniți pe cei Slavi', 'să i sprijiniți pe cei slabi'],
+    ];
+    cases.forEach(([input, expected]) => {
+        it(`repairs "${input}"`, () => {
+            expect(normalizeSourceForMT(input)).to.equal(expected);
+            expect(normalizeSourceForMT(expected)).to.equal(expected);
+        });
+    });
+    ['Adam și Eva au păcătuit', 'ce face Eva acum', 'sora Iva a răspuns', 'un clip pe YouTube', 'noi îi favorizăm pe ei',
+        'secolul al VIII lea', 'creștinii din secolul al VIII lea', 'pe partea stângă', 'boli ale inimii', 'o poziție bună',
+        'am cumpărat piersici', 'într un plic', 'bonurile fiscale', 'popoarele slave', 'sex oral Biblia spune', 'o ediție nouă',
+        'în 5 minute slujitorii vin', 'în cinci minute slujitorii vin la ușă', 'avem cinci minute slujitorii pregătesc',
+        'legile noi favorizează pe cei bogați', 'restricțiile noi împiedică pe frați să predice',
+        'clima de la noi favorizează agricultura', 'zidul dintre noi împiedică pe mulți să vină',
+        'include și sex oral Martorii lui Iehova evită', 'sex oral Sau', 'practica sex oral Pavel a spus',
+        'nu subestimați puterea lui YouTube asupra copiilor', 'în unitate cu epoca',
+        'locul este o poziție din partea stângă a sălii', 's a confruntat cu o poziție dificilă la serviciu'].forEach(t => {
+        it(`leaves "${t}" alone`, () => expect(normalizeSourceForMT(t)).to.equal(t));
+    });
+    it('says torture stake, not cross, when the speaker did', () => {
+        expect(live('să și ia stâlpul de tortură și să mă urmeze', 'let him take up his cross and follow me'))
+            .to.equal('let him take up his torture stake and follow me');
+        expect(live('au trecut strada', 'they cross the street')).to.equal('they cross the street');
+        expect(live('a purtat crucea', 'he carried his cross')).to.equal('he carried his cross');
+        expect(live('stâlpul de tortură și să treacă râul', 'the torture stake and to cross the river')).to.equal('the torture stake and to cross the river');
+    });
+    it('keeps both words when the speaker contrasts the stake with a cross', () => {
+        expect(live('Isus a murit pe un stâlp de tortură nu pe o cruce', 'Jesus died on a torture stake not on a cross'))
+            .to.equal('Jesus died on a torture stake not on a cross');
+        expect(live('mulți cred că Isus a murit pe cruce dar Biblia vorbește despre un stâlp de tortură', 'many believe Jesus died on the cross but the Bible speaks of a torture stake'))
+            .to.equal('many believe Jesus died on the cross but the Bible speaks of a torture stake');
+    });
+    it('says tea bag only when tea is being discussed', () => {
+        expect(live('facem un ceai apa din cană iar plicul un pasaj biblic', 'we make tea, the water in the cup and the envelope a Bible passage'))
+            .to.equal('we make tea, the water in the cup and the tea bag a Bible passage');
+        expect(live('după ceai găsiți un plic pentru contribuții', 'after tea you will find an envelope for contributions'))
+            .to.equal('after tea you will find an envelope for contributions');
+        expect(live('am băut o cană de ceai și am pus scrisoarea în plic', 'I drank a cup of tea and put the letter in the envelope'))
+            .to.equal('I drank a cup of tea and put the letter in the envelope');
+        expect(live('pune banii în plic', 'put the money in the envelope')).to.equal('put the money in the envelope');
+    });
+    it('keeps repaired verse numbers', () => {
+        expect(live('Eclesiastul 2 cu 20% să mănânce', 'Ecclesiastes 2:24 to eat')).to.equal('Ecclesiastes 2:24 to eat');
+        expect(live('Isaia 55 cu 89', 'Isaiah 55:8 and 9')).to.equal('Isaiah 55:8 and 9');
+        expect(live('a crescut cu 20% anul acesta', 'grew by 20% this year')).to.equal('grew by 20% this year');
+    });
+    it('"chapter N with verse M" reads as a citation', () => {
+        expect(live('faptele capitolul 10 cu versetele 34 și 35', 'Acts chapter 10 with verses 34 and 35')).to.equal('Acts chapter 10, verses 34 and 35');
+        expect(live('Mica capitolul 2 cu versetul 12', 'Micah chapter 2 with verse 12')).to.equal('Micah chapter 2, verse 12');
+    });
+});
