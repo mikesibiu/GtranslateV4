@@ -3495,3 +3495,47 @@ describe('v243: 2026-12-20 Sunday meeting', () => {
         expect(live('Mica capitolul 2 cu versetul 12', 'Micah chapter 2 with verse 12')).to.equal('Micah chapter 2, verse 12');
     });
 });
+
+describe('2026-12-20 automatic review: repairs the v243 pass left', () => {
+    const { normalizeSourceForMT, applyTermMappings } = require('../translation-post-processor');
+    [
+        ['ca luminatori fără stăpânire de sine', 'calomniatori fără stăpânire de sine'],
+        ['Cruze ne iubitori de bine', 'cruzi neiubitori de bine'],
+        ['oamenii sunt năeloiali', 'oamenii sunt neloiali'],
+        ['refractat la orice acord', 'refractari la orice acord'],
+        ['întreaga lume sacem puterea celui rău', 'întreaga lume zace în puterea celui rău'],
+        ['pe cât de înalte sunt celule față de Pământ', 'pe cât de înalte sunt cerurile față de pământ'],
+        ['poporul lui o va crescut', 'poporul lui Iehova a crescut'],
+        ['miracol pe care o va l a creat', 'miracol pe care Iehova l a creat'],
+        ['ne ajută să îl limităm pe Iisus', 'ne ajută să îl imităm pe Iisus'],
+        ['respinși sau pe executați de membrii familiei', 'respinși sau persecutați de membrii familiei'],
+        ['acesta e emotivul pentru care venim', 'acesta e motivul pentru care venim'],
+        ['am folosit cherarul', 'am folosit chenarul'],
+        ['îi redifică pe slujitori', 'îi identifică pe slujitori'],
+        ['nu ni se cere zicetuială', 'nu ni se cere zeciuială'],
+        ['și față de cei din comunicație', 'și față de cei din congregație'],
+        ['bucuria pe clipul fiecăruia', 'bucuria pe chipul fiecăruia'],
+        ['Nu i așa că omul imperfect', 'Nu-i așa că omul imperfect'],
+        ['infuzia nu i așa însă', 'infuzia nu-i așa însă'],
+    ].forEach(([heard, want]) => {
+        it(`repairs "${heard}"`, () => expect(normalizeSourceForMT(heard)).to.equal(want));
+    });
+    ['lumina e un luminator', 'celule față de alte celule', 'o va crește', 'nu o va face', 'limităm timpul',
+        'au fost executați de naziști', 'un om emotiv', 'clipul de pe site', 'ne vede comunicația', 'nu i a spus',
+        'nu i-a spus așa', 'cruzime fără margini', 'lumea în care trăim'].forEach(t => {
+        it(`leaves "${t}" alone`, () => expect(normalizeSourceForMT(t)).to.equal(t));
+    });
+    it('formats "chapter N, with M and K" only when the source says "capitolul N cu M"', () => {
+        expect(applyTermMappings('the book of Isaiah, chapter 55, with 8 and 9', 'Isaia capitolul 55 cu 8 și 9'))
+            .to.equal('the book of Isaiah, chapter 55, verses 8 and 9');
+        expect(applyTermMappings('chapter 4, with 2 people', 'capitolul 4 are doi oameni')).to.equal('chapter 4, with 2 people');
+        expect(applyTermMappings('chapter 55 with 8 and 9', 'Isaia capitolul 55 cu 8 și 9')).to.equal('chapter 55, verses 8 and 9');
+        expect(applyTermMappings('Chapter 55, with 8', 'capitolul 55 cu 8')).to.equal('Chapter 55, verse 8');
+        expect(applyTermMappings('chapter 4, with 2 and 3 children', 'capitolul 4 cu 2 copii și 3 adulți')).to.equal('chapter 4, with 2 and 3 children');
+    });
+    it('puts the verse back when MT moves the verb into the citation', () => {
+        expect(applyTermMappings('what Mark 9 says with 50 to keep peace', 'ceea ce spune Marcu 9 cu 50 să păstrăm pacea'))
+            .to.equal('what Mark 9:50 says to keep peace');
+        expect(applyTermMappings('he says with 50 people', 'el spune cu 50 de oameni')).to.equal('he says with 50 people');
+    });
+});

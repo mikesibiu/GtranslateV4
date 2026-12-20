@@ -984,6 +984,15 @@ function applyTermMappings(text, sourceText = '') {
     // Excludes prepositions and past participles (-ed forms) to avoid false positives.
     result = result.replace(/\bdifferently\s+(?!from\b|than\b|to\b|by\b|in\b|of\b|with\b|on\b|at\b|for\b|about\b|\w*ed\b)/gi, 'different ');
 
+    // "capitolul 55 cu 8 și 9" → "chapter 55, with 8 and 9" (2026-12-20 review). Before the generic "N with M" rule,
+    // which would make "chapter 55 with 8 and 9" into "55:8 and 9". Only the numbers the source joins with "cu";
+    // without a comma, only the two-verse form (the generic rule already handles "chapter 10 with 34").
+    result = result.replace(/\b(chapter) (\d+)(,?) with (\d+)(?: and (\d+))?\b/gi, (m, word, ch, comma, v, v2) => {
+        if (!v2 && !comma) return m;
+        const ro = v2 ? `capitolul\\s+${ch}\\s+cu\\s+${v}\\s+și\\s+${v2}(?!\\d)` : `capitolul\\s+${ch}\\s+cu\\s+${v}(?!\\d)`;
+        if (!new RegExp(ro, 'i').test(sourceText)) return m;
+        return v2 ? `${word} ${ch}, verses ${v} and ${v2}` : `${word} ${ch}, verse ${v}`;
+    });
     // Scripture citation: "N with M" → "N:M" — MT translates Romanian chapter-verse separator
     // "cu" as "with". Gate: source must contain "digit cu digit" (the Romanian citation pattern).
     // Confirmed source patterns: "Psalm 94 cu 19", "Galateni 6 cu 5", "Isaia 41 cu 10".
@@ -1031,6 +1040,9 @@ function applyTermMappings(text, sourceText = '') {
             ? `${ch}:${from}-${to}` : m);
     // "capitolul 10 cu versetele 34 și 35" → "chapter 10 with verses 34 and 35" (2026-12-20).
     result = result.replace(/\b(chapter \d+),? with (verses? \d+)/gi, '$1, $2');
+    // "ceea ce spune Marcu 9 cu 50" → "what Mark 9 says with 50": MT moves the verb into the citation.
+    result = result.replace(/\b(\d+) (says|said|tells us|shows) with (\d+)\b/gi, (m, ch, verb, v) =>
+        new RegExp(`(?<!\\d)${ch}\\s+cu\\s+${v}(?!\\d)`).test(sourceText) ? `${ch}:${v} ${verb}` : m);
     // "stâlp de tortură" is always "torture stake"; MT sometimes writes "cross" (2026-12-20).
     // Not when the speaker also says "cruce": "pe un stâlp de tortură, nu pe o cruce" needs both words.
     if (/st[âa]lp\p{L}*(?:\s+\p{L}+)?\s+de\s+tortur/iu.test(sourceText) && !/(?<!\p{L})cruc/iu.test(sourceText)) {
@@ -1943,9 +1955,36 @@ const RO_STT_REPAIRS_2026_12_20 = [
     ['<erau aproximativ cinci minute slujitorii>', 'gi', 'erau aproximativ cinci mii de slujitori'],
     ['<același sentimente>', 'gi', 'aceleași sentimente'],
 ];
+// 2026-12-20 automatic review: forms the v243 pass left. Each is not Romanian, or not valid in that position.
+const RO_STT_REPAIRS_2026_12_20_B = [
+    // 2 Timothy 3:2-4 and 1 John 5:19, read in the Watchtower study ("like luminaries", "Cruze us lovers of good",
+    // "the whole world we are taking away the power of the evil one").
+    ['<ca luminatori fără stăpânire>', 'gi', 'calomniatori fără stăpânire'],
+    ['<[cC]ruze ne iubitori>', 'g', 'cruzi neiubitori'],
+    ['<năeloiali>', 'gi', 'neloiali'],
+    ['<refractat la orice>', 'gi', 'refractari la orice'],
+    ['<(lume|lumea) sacem puterea>', 'gi', '$1 zace în puterea'],
+    ['<celule față de pământ>', 'gi', 'cerurile față de pământ'],               // Isaiah 55:9, "as high as cells"
+    // Iehova heard as "o va": "o va" before a participle or "l a" is not Romanian.
+    ['<lui o va crescut>', 'g', 'lui Iehova a crescut'],                        // "his people will grow"
+    ['<pe care o va l a creat>', 'g', 'pe care Iehova l a creat'],              // "that you have created"
+    // Meaning reversed or absurd
+    ['<să (îl|l) limităm pe (Isus|Iisus)>', 'gi', 'să $1 imităm pe $2'],        // "to limit Jesus"
+    ['<sau pe executați de>', 'gi', 'sau persecutați de'],                      // "executed by family members"
+    ['<emotivul pentru care>', 'gi', 'motivul pentru care'],                    // "the emotional reason"
+    ['<cherarul>', 'gi', 'chenarul'],                                           // "the cherar" (the box)
+    ['<(îi|îl|ne) redifică>', 'gi', '$1 identifică'],                        // "it rebuilds Jehovah's servants"
+    ['<zicetuial(?:ă|a)>', 'gi', 'zeciuială'],                                  // "tithe", dropped by MT
+    ['<față de cei din comunicație>', 'gi', 'față de cei din congregație'],     // "those in communication"
+    ['<pe clipul fiecăruia>', 'gi', 'pe chipul fiecăruia'],
+    // STT writes "nu-i așa" ("isn't it so?") as "nu i așa"; MT then reads a negation: "Nu i așa că omul…" →
+    // "It's not that man…" (meaning reversed), "nu i așa însă" → "but not so". With the hyphen it is "isn't it true that"
+    // / "right?". Replayed through translate-check on the 10 rows of this meeting: 3 fixed, none worse.
+    ['<(nu) i așa>', 'gi', '$1-i așa'],
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
-    ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20, ...RO_STT_REPAIRS_2026_12_20_B].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates
