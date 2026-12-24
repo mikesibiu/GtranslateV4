@@ -3495,3 +3495,54 @@ describe('v243: 2026-12-20 Sunday meeting', () => {
         expect(live('Mica capitolul 2 cu versetul 12', 'Micah chapter 2 with verse 12')).to.equal('Micah chapter 2, verse 12');
     });
 });
+
+describe('v244: 2026-12-24 Thursday meeting', () => {
+    const { normalizeSourceForMT, applyTermMappings, verifyReligiousTerms, preserveSourceNumbers,
+        preserveDates, cleanEnglishOutput } = require('../translation-post-processor');
+    // Same order and sources as performTranslation in server.js.
+    const live = (src, mt) => {
+        let s = applyTermMappings(mt, src);
+        s = verifyReligiousTerms(s, src, 'en');
+        s = preserveSourceNumbers(normalizeSourceForMT(src), s);
+        s = preserveDates(src, s);
+        return cleanEnglishOutput(s, true);
+    };
+    const cases = [
+        ['creștinii din secolul i n au ținut sărbătoarea', 'creștinii din secolul I n au ținut sărbătoarea'],
+        ['o închinare curată în duș în adevăr', 'o închinare curată în duh și în adevăr'],
+        ['mulțumim de sclavi del și prevăzători', 'mulțumim de sclavul fidel și prevăzător'],
+        ['ce învățăm din cuvântul lui epoca', 'ce învățăm din cuvântul lui Iehova'],
+        ['atitudinea față de lucrarea de creditare', 'atitudinea față de lucrarea de predicare'],
+        ['din casă în casă soarele noastre au pregătit', 'din casă în casă surorile noastre au pregătit'],
+        ['citim în Ezer capitolul 7 versetul 3', 'citim în Ezechiel capitolul 7 versetul 3'],
+        ['aici vechile capitolul 7 versetul 4', 'aici Ezechiel capitolul 7 versetul 4'],
+        ['să deschidem lazeckel capitolul 7', 'să deschidem la Ezechiel capitolul 7'],
+        ['din timpul lui evețel', 'din timpul lui Ezechiel'],
+        ['aici l7 cu 4 citim', 'aici 7 cu 4 citim'],
+        ['din ochi cu 16 se arată', 'din 8 cu 16 se arată'],
+        ['găsiți pe acest site de pe Word articole', 'găsiți pe acest site jw.org articole'],
+        ['nu putem avea pace dacă nu suntem în pace cu Rahova', 'nu putem avea pace dacă nu suntem în pace cu Iehova'],
+    ];
+    cases.forEach(([input, expected]) => {
+        it(`repairs "${input}"`, () => {
+            expect(normalizeSourceForMT(input)).to.equal(expected);
+            expect(normalizeSourceForMT(expected)).to.equal(expected);
+        });
+    });
+    ['secolul i a adus multe schimbări', 'soarele nostru strălucește', 'am făcut un duș în baie', 'în epoca lui Iehova',
+        'în timpul lui epoca era grea', 'locuiește în cartierul Rahova', 'am deschis un document Word', 'vechile capitole ale cărții',
+        'o lucrare de creditare bancară', 'regele Ezer a domnit', 'secolul i-a adus multe schimbări',
+        'secolul i va aduce schimbări', 'vechile capitole sunt citite', 'sclavii delfinului și prevăzători'].forEach(t => {
+        it(`leaves "${t}" alone`, () => expect(normalizeSourceForMT(t)).to.equal(t));
+    });
+    it('reads the repaired citations as chapter:verse', () => {
+        expect(live('aici l7 cu 4 ochiul meu', 'here 7 by 4 my eye')).to.equal('here 7:4 my eye');
+        expect(live('din ochi cu 16 se arată', 'from 8 to 16 it is shown')).to.equal('from 8:16 it is shown');
+    });
+    it('does not join numbers across the raw and repaired source', () => {
+        expect(applyTermMappings('7 and 5', 'cu 5 ani în urmă aveam 7')).to.equal('7 and 5');
+    });
+    it('repairs site-ul de pe Word', () => {
+        expect(normalizeSourceForMT('pe site-ul de pe Word găsiți')).to.equal('pe site-ul jw.org găsiți');
+    });
+});

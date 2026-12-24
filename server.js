@@ -56,7 +56,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v243';
+const APP_VERSION = 'v244';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -1399,6 +1399,11 @@ io.on('connection', (socket) => {
         'colaboratori ai lui Dumnezeu',
         'discipoli ai lui Isus',
         'în pofida persecuției',
+        // 2026-12-24 meeting. Heard as "filme pentru" (Philippians 4:6, 7), "episodul" (Exodus 12),
+        // "în duș în adevăr" ("worship in the shower").
+        'Filipeni',
+        'Exodul',
+        'în duh și în adevăr',
     ];
 
     // Helper function to update last activity time

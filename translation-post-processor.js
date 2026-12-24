@@ -989,14 +989,17 @@ function applyTermMappings(text, sourceText = '') {
     // Confirmed source patterns: "Psalm 94 cu 19", "Galateni 6 cu 5", "Isaia 41 cu 10".
     // MT also renders "cu" as "by" ("81 cu 16" → "81 by 16", 2026-09-17) and as "through"
     // ("Romani 14 cu 12" → "Romans 14 through 12", 2026-11-19).
-    if (/\b\d+\s+cu\s+\d+\b/.test(sourceText)) {
+    // The gate also reads the repaired source (normalizeSourceForMT), which is what MT translated:
+    // "l7 cu 4" and "din ochi cu 16" (2026-12-24) only become "7 cu 4" / "8 cu 16" after repair.
+    const citeSrc = `${sourceText}\n|\n${normalizeSourceForMT(sourceText || '')}`;
+    if (/\b\d+\s+cu\s+\d+\b/.test(citeSrc)) {
         result = result.replace(/\b(\d+)\s+(?:with|by)\s+(\d+)\b/g, '$1:$2');
         // "through" and "and" are often genuine English ("verses 10 through 20", "verses 9 and 10"),
         // so only the pair the source itself joins with "cu" is converted ("Psalmul 9 cu 10" →
         // "Psalm 9 and 10", 2026-11-22). "to" likewise: "Plângerile 3 cu 24" → "Lamentations 3 to
         // 24" (2026-11-26), while "chapters 3 to 5" is real English.
         result = result.replace(/\b(\d+)\s+(through|and|to)\s+(\d+)\b/g, (m, a, _w, b) =>
-            new RegExp(`(^|\\D)${a}\\s+cu\\s+${b}(\\D|$)`).test(sourceText) ? `${a}:${b}` : m);
+            new RegExp(`(^|\\D)${a}\\s+cu\\s+${b}(\\D|$)`).test(citeSrc) ? `${a}:${b}` : m);
     }
     // Chapter spoken as a word: "maleahi trei cu 16" → "Malachi three with 16" (2026-11-22).
     // Converted only when the source has that same number word joined by "cu" to that verse.
@@ -1943,9 +1946,35 @@ const RO_STT_REPAIRS_2026_12_20 = [
     ['<erau aproximativ cinci minute slujitorii>', 'gi', 'erau aproximativ cinci mii de slujitori'],
     ['<același sentimente>', 'gi', 'aceleași sentimente'],
 ];
+// 2026-12-24 Thursday meeting (Ezekiel 7-8; talk on Jehovah's day; field-service demonstrations).
+// Each misheard form is not a Romanian word, or not valid in that position.
+const RO_STT_REPAIRS_2026_12_24 = [
+    // "secolul I" (first century) lowercased by STT: "secolul i n au ținut" was read as "in" and the
+    // negation was lost ("first-century Christians kept Christmas"). Not before a clitic verb
+    // ("secolul i a adus" = "the century brought him").
+    ['<(secolul|secolului) i>(?![-‐’\'])(?! (?:a|au|am|ai|ar|ați|va|vor|vom|veți|voi|s|se|l|le|o|e|i)>)', 'g', '$1 I'],
+    ['<în duș (?:și )?în adevăr>', 'gi', 'în duh și în adevăr'],             // "worship in the shower"
+    ['<sclavi del și prevăzători>', 'gi', 'sclavul fidel și prevăzător'],     // "the slaves of del and the overseers"
+    ['<(cuvântul|cuvântului) lui epoca>', 'gi', '$1 lui Iehova'],              // "the word of the era"
+    // Anchored on the words heard: "lucrare de creditare" is a real banking phrase.
+    ['<(vizavi de|față de) (lucrarea|lucrare) de creditare>', 'gi', '$1 $2 de predicare'], // "the lending work"
+    // "soarele" is masculine singular, so "soarele noastre" is never valid: "our sun George".
+    ['<soarele noastre>', 'g', 'surorile noastre'],
+    ['<Soarele noastre>', 'g', 'Surorile noastre'],
+    // Ezechiel heard as other words before a chapter, or as non-words.
+    ['<Ezer (capitolul \\d+)>', 'g', 'Ezechiel $1'],                           // "Ezer chapter 7"
+    ['<vechile (capitolul \\d+)>', 'gi', 'Ezechiel $1'],                       // "the Old Testament, chapter 7"
+    ['<lazeckel>', 'gi', 'la Ezechiel'],
+    ['<evețel>', 'gi', 'Ezechiel'],
+    ['<l(\\d+) cu (\\d+)>', 'g', '$1 cu $2'],                                   // "l7 with 4" (citation not N:M)
+    // Can be real ("din ochi cu 2 camere"), but not in a meeting; accepted, like "ajută Huawei".
+    ['<din ochi cu (\\d+)>', 'gi', 'din 8 cu $1'],                             // "opt" heard as "ochi": "from the eyes of 16"
+    ['<(site(?:-?ul)?) de pe Word>', 'g', '$1 jw.org'],                          // "this site on Word"
+    ['<în pace cu Rahova>', 'gi', 'în pace cu Iehova'],
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
-    ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20, ...RO_STT_REPAIRS_2026_12_24].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates
