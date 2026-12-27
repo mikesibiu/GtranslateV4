@@ -404,10 +404,15 @@ class TranslationRulesEngine {
      * This catches cases where different source texts translate to identical output
      * Example: "The book of Obadiah, is..." vs "The book of Obadiah is..." both → "Cartea lui Obadia..."
      *
+     * A line that is only similar to an earlier one is a repeat when it is that line coming back
+     * reworded. A new sentence can differ by one word ("the Word was with God", "the Word was a god":
+     * hidden until v250), so without re-sent words only a line already contained in an earlier one is hidden.
+     *
      * @param {string} translation - The translated text to check
+     * @param {number} resentWords - How many of its words stand where shown words stood
      * @returns {boolean} True if this translation was recently shown
      */
-    isTranslationDuplicate(translation) {
+    isTranslationDuplicate(translation, resentWords = Infinity) {
         const normalized = translation.toLowerCase().trim();
         const now = Date.now();
 
@@ -415,6 +420,8 @@ class TranslationRulesEngine {
         this.recentTranslations = this.recentTranslations.filter(
             entry => now - entry.timestamp < this.TRANSLATION_DEDUP_WINDOW
         );
+
+        const comesBack = resentWords >= normalized.split(/\s+/).length / 2;
 
         // Check for exact match or high similarity
         for (const entry of this.recentTranslations) {
@@ -429,7 +436,7 @@ class TranslationRulesEngine {
             }
 
             // Substring check (one contains the other with ≥65% overlap)
-            if (entryNormalized.includes(normalized) || normalized.includes(entryNormalized)) {
+            if (entryNormalized.includes(normalized) || (comesBack && normalized.includes(entryNormalized))) {
                 const overlap = Math.min(entryNormalized.length, normalized.length) /
                                Math.max(entryNormalized.length, normalized.length);
                 if (overlap >= 0.65) {
@@ -439,6 +446,8 @@ class TranslationRulesEngine {
                     return true;
                 }
             }
+
+            if (!comesBack) continue;
 
             // Word overlap check (65% threshold for translated output — was 80%, too aggressive)
             const wordOverlap = this.calculateOverlap(entryNormalized, normalized);

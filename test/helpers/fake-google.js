@@ -4,6 +4,7 @@ const Module = require('module');
 const { EventEmitter } = require('events');
 
 const scenario = process.env.FAKE_SCENARIO;
+const script = JSON.parse(process.env.FAKE_SCRIPT || 'null'); // [[ms after the first audio, text, isFinal, translation]]
 const report = (msg) => process.send && process.send(msg);
 
 const realRead = fs.readFileSync;
@@ -28,7 +29,10 @@ class FakeStream extends EventEmitter {
         this.emit('data', { results: [{ isFinal, alternatives: [{ transcript }] }] });
     }
     write(chunk) {
-        if (!this.bytes && this.id === 0) this.result('first words heard before the switch', false);
+        if (!this.bytes && this.id === 0) {
+            if (script) for (const [ms, text, isFinal] of script) setTimeout(() => this.result(text, isFinal), ms);
+            else this.result('first words heard before the switch', false);
+        }
         this.bytes += chunk.length;
         report({ ev: 'audio', id: this.id, first: chunk.readInt16LE(0) });
         return true;
@@ -56,7 +60,7 @@ Module._load = function (request, ...rest) {
         return { v3: { TranslationServiceClient: class {
             async translateText({ contents }) {
                 await new Promise(r => setTimeout(r, 150));
-                const translations = contents.map(translatedText => ({ translatedText }));
+                const translations = contents.map(text => ({ translatedText: (script || []).find(s => s[1] === text)?.[3] || text }));
                 return [{ translations, glossaryTranslations: translations }];
             }
         } } };

@@ -64,7 +64,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v249';
+const APP_VERSION = 'v251';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -1737,6 +1737,7 @@ io.on('connection', (socket) => {
             let usedLCP = false;
             let usedAlignment = false;
             let nothingNew = false;
+            let resentWords = 0; // Words of `emitted` that stand where already shown words stood
 
             // What was shown for an earlier utterance is not a prefix of this one: diffing against it
             // could cut words that merely look alike.
@@ -1785,6 +1786,10 @@ io.on('connection', (socket) => {
             // translation loses grammatical context and produces broken English.
             if (!emitted && !nothingNew) {
                 emitted = translatedFull.trim();
+            }
+            if (committedTranslation && committedUtteranceId === decision.utteranceId && emitted) {
+                const count = text => text.trim().split(/\s+/).length;
+                resentWords = Math.max(0, count(committedTranslation) - (count(translatedFull) - count(emitted)));
             }
             if (nothingNew) emitted = ''; // post-processing below is a no-op on '' and the empty-emit guard skips it
 
@@ -1837,7 +1842,7 @@ io.on('connection', (socket) => {
             if (!emitted) {
                 if (!nothingNew) logger.info('⏭️ Empty translation result - skipping emit', { clientId });
             } else {
-                const isDuplicate = translationRules.isTranslationDuplicate(emitted);
+                const isDuplicate = translationRules.isTranslationDuplicate(emitted, resentWords);
 
                 if (isDuplicate) {
                     logger.info('🚫 POST-TRANSLATION DUPLICATE detected - skipping emit', {
