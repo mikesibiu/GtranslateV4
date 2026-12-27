@@ -984,19 +984,31 @@ function applyTermMappings(text, sourceText = '') {
     // Excludes prepositions and past participles (-ed forms) to avoid false positives.
     result = result.replace(/\bdifferently\s+(?!from\b|than\b|to\b|by\b|in\b|of\b|with\b|on\b|at\b|for\b|about\b|\w*ed\b)/gi, 'different ');
 
+    // "capitolul 55 cu 8 și 9" → "chapter 55, with 8 and 9" (2026-12-20 review). Before the generic "N with M" rule,
+    // which would make "chapter 55 with 8 and 9" into "55:8 and 9". Only the numbers the source joins with "cu";
+    // without a comma, only the two-verse form (the generic rule already handles "chapter 10 with 34").
+    result = result.replace(/\b(chapter) (\d+)(,?) with (\d+)(?: and (\d+))?\b/gi, (m, word, ch, comma, v, v2) => {
+        if (!v2 && !comma) return m;
+        const ro = v2 ? `capitolul\\s+${ch}\\s+cu\\s+${v}\\s+și\\s+${v2}(?!\\d)` : `capitolul\\s+${ch}\\s+cu\\s+${v}(?!\\d)`;
+        if (!new RegExp(ro, 'i').test(sourceText)) return m;
+        return v2 ? `${word} ${ch}, verses ${v} and ${v2}` : `${word} ${ch}, verse ${v}`;
+    });
     // Scripture citation: "N with M" → "N:M" — MT translates Romanian chapter-verse separator
     // "cu" as "with". Gate: source must contain "digit cu digit" (the Romanian citation pattern).
     // Confirmed source patterns: "Psalm 94 cu 19", "Galateni 6 cu 5", "Isaia 41 cu 10".
     // MT also renders "cu" as "by" ("81 cu 16" → "81 by 16", 2026-09-17) and as "through"
     // ("Romani 14 cu 12" → "Romans 14 through 12", 2026-11-19).
-    if (/\b\d+\s+cu\s+\d+\b/.test(sourceText)) {
+    // The gate also reads the repaired source (normalizeSourceForMT), which is what MT translated:
+    // "l7 cu 4" and "din ochi cu 16" (2026-12-24) only become "7 cu 4" / "8 cu 16" after repair.
+    const citeSrc = `${sourceText}\n|\n${normalizeSourceForMT(sourceText || '')}`;
+    if (/\b\d+\s+cu\s+\d+\b/.test(citeSrc)) {
         result = result.replace(/\b(\d+)\s+(?:with|by)\s+(\d+)\b/g, '$1:$2');
         // "through" and "and" are often genuine English ("verses 10 through 20", "verses 9 and 10"),
         // so only the pair the source itself joins with "cu" is converted ("Psalmul 9 cu 10" →
         // "Psalm 9 and 10", 2026-11-22). "to" likewise: "Plângerile 3 cu 24" → "Lamentations 3 to
         // 24" (2026-11-26), while "chapters 3 to 5" is real English.
         result = result.replace(/\b(\d+)\s+(through|and|to)\s+(\d+)\b/g, (m, a, _w, b) =>
-            new RegExp(`(^|\\D)${a}\\s+cu\\s+${b}(\\D|$)`).test(sourceText) ? `${a}:${b}` : m);
+            new RegExp(`(^|\\D)${a}\\s+cu\\s+${b}(\\D|$)`).test(citeSrc) ? `${a}:${b}` : m);
     }
     // Chapter spoken as a word: "maleahi trei cu 16" → "Malachi three with 16" (2026-11-22).
     // Converted only when the source has that same number word joined by "cu" to that verse.
@@ -1031,6 +1043,9 @@ function applyTermMappings(text, sourceText = '') {
             ? `${ch}:${from}-${to}` : m);
     // "capitolul 10 cu versetele 34 și 35" → "chapter 10 with verses 34 and 35" (2026-12-20).
     result = result.replace(/\b(chapter \d+),? with (verses? \d+)/gi, '$1, $2');
+    // "ceea ce spune Marcu 9 cu 50" → "what Mark 9 says with 50": MT moves the verb into the citation.
+    result = result.replace(/\b(\d+) (says|said|tells us|shows) with (\d+)\b/gi, (m, ch, verb, v) =>
+        new RegExp(`(?<!\\d)${ch}\\s+cu\\s+${v}(?!\\d)`).test(sourceText) ? `${ch}:${v} ${verb}` : m);
     // "stâlp de tortură" is always "torture stake"; MT sometimes writes "cross" (2026-12-20).
     // Not when the speaker also says "cruce": "pe un stâlp de tortură, nu pe o cruce" needs both words.
     if (/st[âa]lp\p{L}*(?:\s+\p{L}+)?\s+de\s+tortur/iu.test(sourceText) && !/(?<!\p{L})cruc/iu.test(sourceText)) {
@@ -1943,9 +1958,78 @@ const RO_STT_REPAIRS_2026_12_20 = [
     ['<erau aproximativ cinci minute slujitorii>', 'gi', 'erau aproximativ cinci mii de slujitori'],
     ['<același sentimente>', 'gi', 'aceleași sentimente'],
 ];
+// 2026-12-20 automatic review: forms the v243 pass left. Each is not Romanian, or not valid in that position.
+const RO_STT_REPAIRS_2026_12_20_B = [
+    // 2 Timothy 3:2-4 and 1 John 5:19, read in the Watchtower study ("like luminaries", "Cruze us lovers of good",
+    // "the whole world we are taking away the power of the evil one").
+    ['<ca luminatori fără stăpânire>', 'gi', 'calomniatori fără stăpânire'],
+    ['<[cC]ruze ne iubitori>', 'g', 'cruzi neiubitori'],
+    ['<năeloiali>', 'gi', 'neloiali'],
+    ['<refractat la orice>', 'gi', 'refractari la orice'],
+    ['<(lume|lumea) sacem puterea>', 'gi', '$1 zace în puterea'],
+    ['<celule față de pământ>', 'gi', 'cerurile față de pământ'],               // Isaiah 55:9, "as high as cells"
+    // Iehova heard as "o va": "o va" before a participle or "l a" is not Romanian.
+    ['<lui o va crescut>', 'g', 'lui Iehova a crescut'],                        // "his people will grow"
+    ['<pe care o va l a creat>', 'g', 'pe care Iehova l a creat'],              // "that you have created"
+    // Meaning reversed or absurd
+    ['<să (îl|l) limităm pe (Isus|Iisus)>', 'gi', 'să $1 imităm pe $2'],        // "to limit Jesus"
+    ['<sau pe executați de>', 'gi', 'sau persecutați de'],                      // "executed by family members"
+    ['<emotivul pentru care>', 'gi', 'motivul pentru care'],                    // "the emotional reason"
+    ['<cherarul>', 'gi', 'chenarul'],                                           // "the cherar" (the box)
+    ['<(îi|îl|ne) redifică>', 'gi', '$1 identifică'],                        // "it rebuilds Jehovah's servants"
+    ['<zicetuial(?:ă|a)>', 'gi', 'zeciuială'],                                  // "tithe", dropped by MT
+    ['<față de cei din comunicație>', 'gi', 'față de cei din congregație'],     // "those in communication"
+    ['<pe clipul fiecăruia>', 'gi', 'pe chipul fiecăruia'],
+    // STT writes "nu-i așa" ("isn't it so?") as "nu i așa"; MT then reads a negation: "Nu i așa că omul…" →
+    // "It's not that man…" (meaning reversed), "nu i așa însă" → "but not so". With the hyphen it is "isn't it true that"
+    // / "right?". Replayed through translate-check on the 10 rows of this meeting: 3 fixed, none worse.
+    ['<(nu) i așa>', 'gi', '$1-i așa'],
+];
+// 2026-12-24 Thursday meeting (Ezekiel 7-8; talk on Jehovah's day; field-service demonstrations).
+// Each misheard form is not a Romanian word, or not valid in that position.
+const RO_STT_REPAIRS_2026_12_24 = [
+    // "secolul I" (first century) lowercased by STT: "secolul i n au ținut" was read as "in" and the
+    // negation was lost ("first-century Christians kept Christmas"). Not before a clitic verb
+    // ("secolul i a adus" = "the century brought him").
+    ['<(secolul|secolului) i>(?![-‐’\'])(?! (?:a|au|am|ai|ar|ați|va|vor|vom|veți|voi|s|se|l|le|o|e|i)>)', 'g', '$1 I'],
+    ['<în duș (?:și )?în adevăr>', 'gi', 'în duh și în adevăr'],             // "worship in the shower"
+    ['<sclavi del și prevăzători>', 'gi', 'sclavul fidel și prevăzător'],     // "the slaves of del and the overseers"
+    ['<(cuvântul|cuvântului) lui epoca>', 'gi', '$1 lui Iehova'],              // "the word of the era"
+    // Anchored on the words heard: "lucrare de creditare" is a real banking phrase.
+    ['<(vizavi de|față de) (lucrarea|lucrare) de creditare>', 'gi', '$1 $2 de predicare'], // "the lending work"
+    // "soarele" is masculine singular, so "soarele noastre" is never valid: "our sun".
+    ['<soarele noastre>', 'g', 'surorile noastre'],
+    ['<Soarele noastre>', 'g', 'Surorile noastre'],
+    // Ezechiel heard as other words before a chapter, or as non-words.
+    ['<Ezer (capitolul \\d+)>', 'g', 'Ezechiel $1'],                           // "Ezer chapter 7"
+    ['<vechile (capitolul \\d+)>', 'gi', 'Ezechiel $1'],                       // "the Old Testament, chapter 7"
+    ['<lazeckel>', 'gi', 'la Ezechiel'],
+    ['<evețel>', 'gi', 'Ezechiel'],
+    ['<l(\\d+) cu (\\d+)>', 'g', '$1 cu $2'],                                   // "l7 with 4" (citation not N:M)
+    // Can be real ("din ochi cu 2 camere"), but not in a meeting; accepted, like "ajută Huawei".
+    ['<din ochi cu (\\d+)>', 'gi', 'din 8 cu $1'],                             // "opt" heard as "ochi": "from the eyes of 16"
+    ['<(site(?:-?ul)?) de pe Word>', 'g', '$1 jw.org'],                          // "this site on Word"
+    ['<în pace cu Rahova>', 'gi', 'în pace cu Iehova'],
+];
+// Daniel 1-6 and Ecclesiastes 4, found by playing the audio of the study article for 21-27 December 2026
+// through the recogniser. Phrase hints for the same names were tried and changed nothing.
+const RO_STT_REPAIRS_2026_12_27 = [
+    ['<(?:să )?(?:eclesestul|neclesiastul)>', 'gi', 'Eclesiastul'],
+    ['<nebuca(?:tele sale|tele sar|dnisaj)>', 'gi', 'Nebucadnețar'],            // "reign of his fools"
+    ['<și a drac meșac>', 'gi', 'Șadrac Meșac'],
+    ['<atrag mesaj și apet me go>', 'gi', 'Șadrac Meșac și Abed-Nego'],         // "drawing a message"
+    ['<(meșac și) (?:aveți|avet|apet) (?:negro|neco|nego|mega|me go)>', 'gi', '$1 Abed-Nego'],
+    ['<de (?:mers|mezi) și pești>', 'gi', 'de mezi și perși'],                  // "conquered by walking and fishing"
+    ['<(?:preotul|preoții) (?:maricheni|magicieni)>', 'gi', 'preoții magicieni'],
+    ['<partea întinării (curate|adevărate)>', 'gi', 'partea închinării $1'],    // "the side of clean defilement"
+    ['<groapa cu leu>', 'gi', 'groapa cu lei'],
+    ['<al lui alității>', 'gi', 'al loialității'],
+    ['<tineri respirați>', 'gi', 'tineri exilați'],
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
-    ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20, ...RO_STT_REPAIRS_2026_12_20_B, ...RO_STT_REPAIRS_2026_12_24,
+    ...RO_STT_REPAIRS_2026_12_27].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates

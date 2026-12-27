@@ -44,7 +44,7 @@ async requestWakeLock() {
         if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
             this.updateStatus('⚠️ Keep screen on - app will stop if screen locks', 'warning');
             setTimeout(() => {
-                this.updateStatus('Listening...', 'listening');
+                if (this.isRecording && this.socket.connected) this.updateStatus('Listening...', 'listening');
             }, 5000);
         }
     }
@@ -327,7 +327,7 @@ async startRecording() {
                 }
 
                 this.updateAudioLevel(maxLevel);
-                this.socket.emit('audio-data', int16Data.buffer);
+                this.sendAudio(int16Data.buffer);
             };
         }
 
@@ -380,7 +380,7 @@ async startRecording() {
                 }
 
                 // Send audio data to server
-                this.socket.emit('audio-data', audioData);
+                this.sendAudio(audioData);
             };
         }
 
@@ -425,13 +425,15 @@ async startRecording() {
 
         // Start streaming on server (with validated inputs and mode)
         console.log('📤 CLIENT: Sending mode:', this.currentMode, 'interval:', this.translationInterval, 'ms');
-        this.socket.emit('start-streaming', {
+        this.offlineAudio = [];
+        this.streamingRequest = {
             sourceLanguage: sourceLanguage,
             targetLang: targetLang,
             translationInterval: this.translationInterval,
             mode: this.currentMode,  // Send mode to server for centralized rules
             sampleRate: this.audioContext ? this.audioContext.sampleRate : 48000
-        });
+        };
+        this.socket.emit('start-streaming', this.streamingRequest);
 
         this.isRecording = true;
         this.translationCount = 0;
@@ -455,6 +457,36 @@ async startRecording() {
     }
 },
 
+// While the connection is down keep only the most recent audio: Socket.IO would otherwise queue every
+// chunk and send them before the server has a stream to put them in.
+sendAudio(audioData) {
+    if (this.socket.connected) {
+        this.socket.emit('audio-data', audioData);
+        return;
+    }
+    const MAX_OFFLINE_CHUNKS = 175; // ~15 s at 85 ms per chunk
+    this.offlineAudio.push(audioData);
+    if (this.offlineAudio.length > MAX_OFFLINE_CHUNKS) this.offlineAudio.shift();
+},
+
+sendBufferedAudio() {
+    const chunks = this.offlineAudio;
+    this.offlineAudio = [];
+    chunks.forEach(chunk => this.socket.emit('audio-data', chunk));
+},
+
+// Track STT usage for billing. While offline the minutes are kept and sent after reconnecting.
+trackSttUsage() {
+    if (this.sttStartTime) {
+        this.unbilledSttMinutes = (this.unbilledSttMinutes || 0) + (Date.now() - this.sttStartTime) / 60000;
+        this.sttStartTime = null;
+    }
+    if (this.unbilledSttMinutes && this.currentSourceLanguage && this.socket.connected) {
+        this.trackBilling('stt', this.unbilledSttMinutes, this.currentSourceLanguage);
+        this.unbilledSttMinutes = 0;
+    }
+},
+
 stopRecording() {
     this.isRecording = false;
     clearTimeout(this.paragraphSealTimer);
@@ -462,13 +494,8 @@ stopRecording() {
     this.currentParagraphEl = null;
     this.paragraphWordCount = 0;
 
-    // Track STT usage for billing
-    if (this.sttStartTime && this.currentSourceLanguage) {
-        const sttDurationMs = Date.now() - this.sttStartTime;
-        const sttMinutes = sttDurationMs / 60000;
-        this.trackBilling('stt', sttMinutes, this.currentSourceLanguage);
-        this.sttStartTime = null;
-    }
+    this.trackSttUsage();
+    this.offlineAudio = [];
 
     // Release wake lock - screen can turn off now
     this.releaseWakeLock();
