@@ -957,12 +957,18 @@ describe('TranslationRulesEngine', () => {
     describe('Pre-Translation Duplicate Detection (getNewText overlap)', () => {
         // getNewText uses > 0.65 (strict). Tests guard against threshold regression.
 
-        it('70% word overlap in source → getNewText returns empty (suppressed)', () => {
+        it('70% overlap with a shared start → only the words after the shared part are new', () => {
+            // Before v244 this returned '' and the three new words were never shown.
             const engine = new TranslationRulesEngine('talks', mockLogger);
-            // 10 words in last, 10 in new, 7 shared = 70% > 0.65 → ''
             engine.lastTranslatedText = 'one two three four five six seven eight nine ten';
             const result = engine.getNewText('one two three four five six seven alpha beta gamma');
-            expect(result).to.equal('');
+            expect(result).to.equal('alpha beta gamma');
+        });
+
+        it('70% overlap of the same words in another order → still suppressed', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            engine.lastTranslatedText = 'one two three four five six seven eight nine ten';
+            expect(engine.getNewText('seven six five four three two one alpha beta gamma')).to.equal('');
         });
 
         it('60% word overlap in source → getNewText returns full text (passes through)', () => {
@@ -982,6 +988,60 @@ describe('TranslationRulesEngine', () => {
             const result = engine.getNewText(newText);
             // 65% is NOT > 0.65, so it is not suppressed — returns the full new text
             expect(result).to.equal(newText);
+        });
+    });
+
+    describe('v244: words lost or repeated when STT revises its text', () => {
+        const check = (engine, text, isFinal = false) => {
+            engine.lastTranslationTime = Date.now() - 20000; // interval elapsed
+            return engine.shouldTranslate({ text, isFinal, timeSinceLastChange: 0, trigger: isFinal ? 'final' : 'interim', clientId: 't' });
+        };
+        const shown = 'regele a poruncit ca tinerii să mănânce mâncare de la masă regelui și';
+
+        it('a revised word does not send the whole utterance again', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            check(engine, 'în timpul acela banii nu vor avea nici o valoare');
+            expect(check(engine, 'în timpul acela banii nu vor avea nicio valoare și oamenii își vor arunca tot argintul pe străzi').newText)
+                .to.equal('și oamenii își vor arunca tot argintul pe străzi');
+        });
+
+        it('a revised word does not swallow the end of a final', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            check(engine, shown);
+            const decision = check(engine, 'regele a poruncit ca tinerii să mănânce mâncare de la masa regelui aceasta era necurată', true);
+            expect(decision.shouldTranslate).to.equal(true);
+            expect(decision.newText).to.equal('aceasta era necurată');
+        });
+
+        it('works when only the last 500 characters of the shown text were kept', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            const long = Array.from({ length: 120 }, (_, i) => `cuvânt${i}`).join(' ');
+            check(engine, long);
+            expect(engine.lastTranslatedText.length).to.equal(500);
+            expect(check(engine, long.replace('cuvânt110', 'altul') + ' iar acum urmează ceva cu totul nou').newText)
+                .to.equal('iar acum urmează ceva cu totul nou');
+        });
+
+        it('a new sentence that resembles the previous final is shown', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            check(engine, 'mulțumim mult sora noastră pentru acest răspuns foarte frumos', true);
+            const next = 'mulțumim mult fratele nostru pentru acest răspuns foarte interesant';
+            expect(check(engine, next).newText).to.equal(next);
+        });
+
+        it('an exact repeat of the previous final is still suppressed', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            check(engine, 'mulțumim mult pentru acest răspuns', true);
+            expect(check(engine, 'mulțumim mult pentru acest răspuns', true).shouldTranslate).to.equal(false);
+        });
+
+        it('tells translations of different utterances apart', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            const interim = check(engine, shown);
+            const final = check(engine, shown + ' acum mai multe cuvinte', true);
+            const next = check(engine, 'să trecem la paragraful următor din articol');
+            expect(final.utteranceId).to.equal(interim.utteranceId);
+            expect(next.utteranceId).to.not.equal(final.utteranceId);
         });
     });
 });

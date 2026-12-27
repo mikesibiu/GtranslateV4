@@ -300,15 +300,23 @@ class GTranslateV4Client {
         // Configure Socket.IO with reconnection settings
         this.socket = io({
             reconnection: true,
-            reconnectionAttempts: 5,
+            // Keep trying: giving up mid-meeting loses the rest of it (2026-12-24, 20:07).
+            reconnectionAttempts: Infinity,
             reconnectionDelay: 1000,
+            reconnectionDelayMax: 5000,
             timeout: 10000
         });
 
         this.socket.on('connect', () => {
             console.log('✅ Connected to server');
-            this.updateStatus('Ready to start', 'ready');
+            this.rejectionMessage = null;
             this.startLatencyMonitoring();
+            this.trackSttUsage(); // minutes from before a dropped connection
+            if (this.isRecording) {
+                this.resumeStreaming();
+            } else {
+                this.updateStatus('Ready to start', 'ready');
+            }
         });
 
         // Latency monitoring with ping/pong
@@ -335,36 +343,32 @@ class GTranslateV4Client {
 
         this.socket.on('disconnect', (reason) => {
             console.log('❌ Disconnected from server:', reason);
-            this.updateStatus('Disconnected from server', 'error');
             this.stopLatencyMonitoring();
 
-            // Auto-stop recording if disconnected during session
+            // Socket.IO reconnects by itself unless the server refused this client. Keep the
+            // microphone open so the meeting continues as soon as the connection is back.
+            const willReconnect = reason !== 'io server disconnect' && reason !== 'io client disconnect';
+            if (this.isRecording && willReconnect) {
+                this.trackSttUsage(); // no recognition while offline; 'streaming-started' restarts the clock
+                this.updateStatus('Connection lost. Reconnecting...', 'error');
+                return;
+            }
             if (this.isRecording) {
                 this.stopRecording();
             }
+            // Keep the server's own explanation when it refused the connection.
+            this.updateStatus(this.rejectionMessage || 'Disconnected from server', 'error');
         });
 
         this.socket.on('connect_error', (error) => {
             console.error('Connection error:', error);
-            this.updateStatus('Cannot connect to server', 'error');
-        });
-
-        this.socket.on('reconnect_attempt', (attemptNumber) => {
-            console.log(`Reconnection attempt ${attemptNumber}...`);
-            this.updateStatus(`Reconnecting... (${attemptNumber}/5)`, 'error');
-        });
-
-        this.socket.on('reconnect_failed', () => {
-            console.error('Reconnection failed');
-            this.updateStatus('Connection failed. Please refresh the page.', 'error');
-            if (this.isRecording) {
-                this.stopRecording();
-            }
+            this.updateStatus(this.isRecording ? 'Connection lost. Reconnecting...' : 'Cannot connect to server', 'error');
         });
 
         // Handle server-side connection rejection
         this.socket.on('connection-error', (data) => {
             console.error('Connection rejected:', data.message);
+            this.rejectionMessage = data.message;
             this.updateStatus(data.message, 'error');
             alert(data.message); // Show alert for critical connection issues
         });
@@ -377,6 +381,13 @@ class GTranslateV4Client {
             if (this.isRecording) {
                 this.stopRecording();
             }
+        });
+
+        this.socket.on('start-error', (data) => {
+            if (this.isRecording) {
+                this.stopRecording();
+            }
+            this.updateStatus(`Could not start: ${data.message}`, 'error');
         });
 
         this.socket.on('streaming-started', (data) => {
@@ -479,6 +490,19 @@ class GTranslateV4Client {
         this.socket.on('translation-error', (error) => {
             console.error('Translation error:', error);
         });
+    }
+
+    // The server keeps no session across connections, so ask it to start again with the settings
+    // of the running recording. Translations already on screen stay.
+    resumeStreaming() {
+        console.log('🔁 Connection restored - resuming translation');
+        this.updateStatus('Reconnected. Resuming...', 'listening'); // 'streaming-started' confirms it
+        // Phones suspend audio when the screen locks, which is also when connections drop.
+        if (this.audioContext && this.audioContext.state !== 'running') {
+            this.audioContext.resume().catch(err => console.warn('⚠️ Could not resume audio:', err.message));
+        }
+        this.socket.emit('start-streaming', this.streamingRequest);
+        this.sendBufferedAudio();
     }
 
     initModeToggle() {

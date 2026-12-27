@@ -2,7 +2,7 @@
   "stream": {
     "durationLimitMs": 290000,
     "maxRestartAttempts": 10,
-    "maxAudioBufferSize": 50
+    "maxAudioBufferSize": 120
   },
   "translation": {
     "timeoutMs": 15000,

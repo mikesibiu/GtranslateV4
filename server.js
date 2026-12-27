@@ -17,6 +17,7 @@ const fs = require('fs');
 const billingDb = require('./billing-db');
 const { loadExtraWindows, isInCaptureWindow } = require('./capture-windows');
 const TranslationRulesEngine = require('./translation-rules-engine');
+const StreamPauseDetector = require('./stream-pause-detector');
 const { normalizeSourceForMT, applyTermMappings, verifyReligiousTerms, preserveSourceNumbers, preserveDates, extractByWordLCP, extractByAlignmentFallback, cleanEnglishOutput } = require('./translation-post-processor');
 const session = require('express-session');
 
@@ -48,6 +49,10 @@ const MAX_CONNECTIONS = parseInt(process.env.MAX_CONNECTIONS || String(APP_CONFI
 const MAX_CONNECTIONS_PER_IP = parseInt(process.env.MAX_CONNECTIONS_PER_IP || String(APP_CONFIG.connection?.maxConnectionsPerIp || 5));
 const INACTIVITY_TIMEOUT = parseInt(process.env.INACTIVITY_TIMEOUT || String(APP_CONFIG.connection?.inactivityTimeoutMs || 30 * 60 * 1000));
 const MAX_AUDIO_CHUNK_SIZE = APP_CONFIG.audio?.maxChunkSize || 1024 * 1024; // 1MB per chunk
+// A planned restart may happen this long before the limit, as soon as the speaker pauses.
+const PLANNED_RESTART_WINDOW_MS = 25000;
+const PLANNED_RESTART_TIMEOUT_MS = 5000; // Longest wait for the old stream's last results
+const LAST_TRANSLATION_TIMEOUT_MS = 3000; // Then the longest wait for their translation
 const STREAM_DURATION_LIMIT_MS = APP_CONFIG.stream?.durationLimitMs || 290000; // Proactive restart at 290s (Google limit is ~305s)
 const TRANSLATION_TIMEOUT_MS = APP_CONFIG.translation?.timeoutMs || 15000; // Timeout for Google Translate API calls
 
@@ -56,7 +61,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v243';
+const APP_VERSION = 'v244';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -905,13 +910,20 @@ io.on('connection', (socket) => {
     let audioBufferDuringRestart = []; // Buffer audio during stream restarts
     let audioBufferWarned = false; // Flag to log buffer-full warning only once
     let streamDurationTimer = null; // Proactive restart timer (290s)
-    const MAX_AUDIO_BUFFER_SIZE = 50; // Max chunks to buffer (prevent memory issues)
+    // Max chunks to buffer (~85 ms each, ~10 s). Must outlast both planned-restart timeouts.
+    const MAX_AUDIO_BUFFER_SIZE = APP_CONFIG.stream?.maxAudioBufferSize || 120;
+    let isDraining = false; // Planned restart: old stream is delivering its last results, new audio is buffered
+    let drainTimer = null; // Gives up waiting for the old stream's last results
+    let drainPollTimer = null; // Waits for the last translation of the old stream
+    let streamStartedAt = 0; // When the current recognition stream was opened
+    let pauseDetector = new StreamPauseDetector(); // Finds a pause to switch streams in
     let translationRules = null; // Centralized translation rules engine
     let currentMode = 'talks'; // Persist selected mode across restarts
     let consecutiveAudioTimeouts = 0; // Guard against infinite restart storm during silence
     let lastTextChangeTime = Date.now(); // Track when text last changed for pause detection
     // v160: full-text-then-extract restored with the KEY FIX: committedTranslation = translatedFull
     // (not committedTranslation = prev_committed + emitted, which caused cascade divergence in v155)
+    let committedUtteranceId = null; // Utterance (rules engine id) that committedTranslation belongs to
     let committedTranslation = ''; // Full translation emitted so far (reset on session start)
     let lastFullTranslation = ''; // Last full-transcript translation (for LCP matching)
     // Monotonic stream generation. Bumped whenever the LCP state is reset (new/restarted
@@ -1107,7 +1119,7 @@ io.on('connection', (socket) => {
         'vulnerabilă',
         'minoritate vulnerabilă',
         // Branch Committee — "Ramură" misheard causing Google Translate to output "psychiatric"
-        // (2026-05-17 live: "John Preda pentru Comitetul de Ramură" → "Psychiatric committee")
+        // (2026-05-17 live: "Comitetul de Ramură" → "Psychiatric committee")
         'Comitetul de Ramură',
         'Ramură',
         // Proper names — merged into single token by STT when speaker has Romanian accent
@@ -1399,6 +1411,11 @@ io.on('connection', (socket) => {
         'colaboratori ai lui Dumnezeu',
         'discipoli ai lui Isus',
         'în pofida persecuției',
+        // 2026-12-24 meeting. Heard as "filme pentru" (Philippians 4:6, 7), "episodul" (Exodus 12),
+        // "în duș în adevăr" ("worship in the shower").
+        'Filipeni',
+        'Exodul',
+        'în duh și în adevăr',
     ];
 
     // Helper function to update last activity time
@@ -1438,6 +1455,8 @@ io.on('connection', (socket) => {
         translationInFlight = false; // Reset so new sessions aren't blocked
         pendingTranslationQueue = []; // Discard any deferred translations
         lastInterimText = ''; // BUG-13: prevent stale pause-timer retranslation after restart
+        clearDrainState();
+        audioBufferDuringRestart = []; // Audio of an ended session must not open the next one
 
         // Cancel proactive stream duration timer
         if (streamDurationTimer) {
@@ -1460,6 +1479,8 @@ io.on('connection', (socket) => {
                 recognizeStream.removeAllListeners('data');
                 recognizeStream.removeAllListeners('pipe');
                 recognizeStream.removeAllListeners('unpipe');
+                // A stream still finishing can fail later; without a listener that is an uncaught error.
+                recognizeStream.on('error', () => {});
 
                 // End the stream if it's still writable
                 if (recognizeStream.writable) {
@@ -1477,6 +1498,72 @@ io.on('connection', (socket) => {
         }
     }
 
+    function clearDrainState() {
+        isDraining = false;
+        clearTimeout(drainTimer);
+        clearTimeout(drainPollTimer);
+        drainTimer = null;
+        drainPollTimer = null;
+    }
+
+    /**
+     * Restart before Google's stream limit without losing speech.
+     *
+     * Dropping the old stream at once (as before v244) also dropped everything it had heard but not
+     * yet shown: up to 15 s of speech every ~5 minutes. Instead, close only the sending side so
+     * Google returns the final text for all audio it received, show that, then open the new stream.
+     * Audio that arrives meanwhile is buffered and sent to the new stream.
+     */
+    function beginPlannedRestart(reason) {
+        if (!sessionActive || isRestarting || isDraining || !recognizeStream) return;
+        logger.info('⏰ Planned stream restart', { clientId, reason, streamAgeMs: Date.now() - streamStartedAt });
+        isDraining = true;
+        if (streamDurationTimer) {
+            clearTimeout(streamDurationTimer);
+            streamDurationTimer = null;
+        }
+        drainTimer = setTimeout(() => {
+            logger.warn('⚠️ Old stream did not finish in time - restarting anyway', { clientId });
+            finishPlannedRestart();
+        }, PLANNED_RESTART_TIMEOUT_MS);
+        try {
+            recognizeStream.end();
+        } catch (error) {
+            logger.warn('Could not close the old stream cleanly', { clientId, error: error.message });
+            finishPlannedRestart();
+        }
+    }
+
+    // The old stream has delivered everything; let its last translation reach the screen first.
+    function waitForLastTranslation() {
+        if (!isDraining || drainPollTimer) return;
+        // Speech recognition is done; give the translation its own time, not what is left of the drain's.
+        clearTimeout(drainTimer);
+        drainTimer = setTimeout(finishPlannedRestart, LAST_TRANSLATION_TIMEOUT_MS);
+        const check = () => {
+            drainPollTimer = null;
+            if (!isDraining) return;
+            if (translationInFlight || pendingTranslationQueue.length > 0) {
+                drainPollTimer = setTimeout(check, 25);
+            } else {
+                finishPlannedRestart();
+            }
+        };
+        check();
+    }
+
+    function finishPlannedRestart() {
+        if (!isDraining) return;
+        clearDrainState();
+        // The pause timer would show the old stream's last words again on the new stream.
+        if (restartStreamTimer) {
+            clearTimeout(restartStreamTimer);
+            restartStreamTimer = null;
+        }
+        lastInterimText = '';
+        scheduleAutoRestart(); // sets isRestarting synchronously, so buffering continues without a gap
+    }
+
     // Helper function to schedule auto-restart (prevents code duplication)
     // Guards against double-fire from both 'end' and 'close' events
     function scheduleAutoRestart() {
@@ -1486,6 +1573,7 @@ io.on('connection', (socket) => {
         }
 
         isRestarting = true;
+        clearDrainState();
 
         // Cancel any pending restart timeout
         if (restartTimeout) {
@@ -1630,7 +1718,9 @@ io.on('connection', (socket) => {
             let usedAlignment = false;
             let nothingNew = false;
 
-            if (committedTranslation) {
+            // What was shown for an earlier utterance is not a prefix of this one: diffing against it
+            // could cut words that merely look alike.
+            if (committedTranslation && committedUtteranceId === decision.utteranceId) {
                 const tail = extractByWordLCP(translatedFull, committedTranslation);
                 if (tail === '') {
                     // The new translation continues what was already shown and adds nothing
@@ -1665,7 +1755,7 @@ io.on('connection', (socket) => {
                     }
                 }
             } else {
-                // First translation in this session — emit entire full translation
+                // First translation of this utterance — emit entire full translation
                 emitted = translatedFull.trim();
                 usedLCP = true;
             }
@@ -1685,6 +1775,7 @@ io.on('connection', (socket) => {
             // would bury any source words MT absorbed or dropped, and no later diff could show them.
             if (!nothingNew) {
                 committedTranslation = translatedFull;
+                committedUtteranceId = decision.utteranceId;
                 lastFullTranslation = translatedFull;
             } else if (newText.split(/\s+/).length >= 4) {
                 logger.warn('Translation added nothing for a multi-word delta; kept previous baseline', {
@@ -1909,6 +2000,11 @@ io.on('connection', (socket) => {
             recognizeStream = speechClient
                 .streamingRecognize(request)
                 .on('error', (error) => {
+                    if (isDraining) {
+                        logger.warn('Old stream failed while finishing', { clientId, error: error.message });
+                        waitForLastTranslation();
+                        return;
+                    }
                     const errorCode = error.code ? String(error.code) : '';
                     logger.error('Speech recognition error', {
                         clientId,
@@ -1970,11 +2066,13 @@ io.on('connection', (socket) => {
                     }
                 })
                 .on('end', () => {
+                    if (isDraining) return waitForLastTranslation();
                     logger.warn('⚠️ Recognition stream ended by Google Cloud', { clientId });
                     if (sessionActive) socket.emit('stream-reconnecting', { clientId });
                     scheduleAutoRestart();
                 })
                 .on('close', () => {
+                    if (isDraining) return waitForLastTranslation();
                     logger.warn('⚠️ Recognition stream closed by Google Cloud', { clientId });
                     if (sessionActive) socket.emit('stream-reconnecting', { clientId });
                     scheduleAutoRestart();
@@ -2053,13 +2151,17 @@ io.on('connection', (socket) => {
                             return;
                         }
 
-                        const decision = translationRules.shouldTranslate({
-                            text: transcript,
-                            isFinal: isFinal,
-                            timeSinceLastChange: textChanged ? 0 : (Date.now() - (lastTextChangeTime || Date.now())),
-                            trigger: isFinal ? 'final' : 'interim',
-                            clientId: clientId
-                        });
+                        // While a translation is running an interim cannot be shown. Do not ask the engine:
+                        // an approval marks the words as shown, and the final would then skip them.
+                        const decision = (translationInFlight && !isFinal)
+                            ? { shouldTranslate: false, reason: 'translation_in_flight' }
+                            : translationRules.shouldTranslate({
+                                text: transcript,
+                                isFinal: isFinal,
+                                timeSinceLastChange: textChanged ? 0 : (Date.now() - (lastTextChangeTime || Date.now())),
+                                trigger: isFinal ? 'final' : 'interim',
+                                clientId: clientId
+                            });
 
                         // Update last text change time
                         if (textChanged) {
@@ -2114,6 +2216,8 @@ io.on('connection', (socket) => {
                                 const pauseMs = translationRules.getConfig().pauseDetectionMs;
 
                                 restartStreamTimer = setTimeout(async () => {
+                                    restartStreamTimer = null;
+                                    if (translationInFlight || !sessionActive) return;
                                     logger.info('⏰ PAUSE timer fired - checking rules engine', { clientId });
 
                                     // Re-check with rules engine after pause
@@ -2125,12 +2229,10 @@ io.on('connection', (socket) => {
                                         clientId: clientId
                                     });
 
-                                    if (pauseDecision.shouldTranslate && sessionActive && !translationInFlight) {
+                                    if (pauseDecision.shouldTranslate) {
                                         translationInFlight = true;
                                         await performTranslation(lastInterimText, pauseDecision, false);
                                     }
-
-                                    restartStreamTimer = null;
                                 }, pauseMs);
                             }
 
@@ -2150,11 +2252,10 @@ io.on('connection', (socket) => {
             }
             streamDurationTimer = setTimeout(() => {
                 streamDurationTimer = null;
-                if (sessionActive && !isRestarting) {
-                    logger.info('⏰ Proactive stream restart at 290s', { clientId });
-                    scheduleAutoRestart();
-                }
+                beginPlannedRestart('duration limit');
             }, STREAM_DURATION_LIMIT_MS);
+            streamStartedAt = Date.now();
+            pauseDetector = new StreamPauseDetector();
 
             // Flush buffered audio from restart gap
             if (audioBufferDuringRestart.length > 0) {
@@ -2197,6 +2298,9 @@ io.on('connection', (socket) => {
                 clientId,
                 error: error.message
             });
+            // No stream will take the audio: stop buffering, and let the page say so.
+            isRestarting = false;
+            audioBufferDuringRestart = [];
             socket.emit('start-error', { message: error.message });
         }
     }
@@ -2272,7 +2376,8 @@ io.on('connection', (socket) => {
 
     socket.on('audio-data', (audioData) => {
         // Buffer audio during restart to prevent gaps
-        if (isRestarting && sessionActive) {
+        if ((isRestarting || isDraining) && sessionActive) {
+            if ((audioData?.byteLength ?? Infinity) > MAX_AUDIO_CHUNK_SIZE) return;
             if (audioBufferDuringRestart.length < MAX_AUDIO_BUFFER_SIZE) {
                 audioBufferDuringRestart.push(audioData);
             } else if (!audioBufferWarned) {
@@ -2388,6 +2493,10 @@ io.on('connection', (socket) => {
                 }
 
                 const writeSuccess = recognizeStream.write(buffer);
+                const inPause = pauseDetector.addChunk(buffer);
+                if (inPause && Date.now() - streamStartedAt >= STREAM_DURATION_LIMIT_MS - PLANNED_RESTART_WINDOW_MS) {
+                    beginPlannedRestart('pause in speech');
+                }
                 if (audioChunkCount === 1) {
                     logger.info('📤 First chunk written to Google Cloud', {
                         clientId,

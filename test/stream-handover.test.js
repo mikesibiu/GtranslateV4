@@ -1,0 +1,102 @@
+/**
+ * Google limits a recognition stream to ~305 s. The server used to drop the old stream at 290 s with
+ * everything it had heard but not yet shown. Runs the real server against scripted speech recognition.
+ */
+const net = require('net');
+const path = require('path');
+const { fork } = require('child_process');
+const { expect } = require('chai');
+const { io } = require('socket.io-client');
+
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+const chunk = (tag) => { // loud audio; the first sample identifies the chunk
+    const pcm = Buffer.alloc(8192);
+    for (let i = 1; i < 4096; i++) pcm.writeInt16LE(i % 2 ? 9000 : -9000, i * 2);
+    pcm.writeInt16LE(tag, 0);
+    return pcm;
+};
+
+describe('planned handover between recognition streams', function () {
+    this.timeout(20000);
+    let server, socket, events, shown, output;
+
+    async function start(scenario, limitMs = 1000) {
+        const port = await new Promise((resolve) => { // a port that is free right now
+            const probe = net.createServer().listen(0, () => {
+                const free = probe.address().port;
+                probe.close(() => resolve(free));
+            });
+        });
+        events = [];
+        shown = [];
+        const env = {
+            ...process.env, PORT: port, FAKE_SCENARIO: scenario, FAKE_LIMIT_MS: limitMs, NODE_ENV: 'test', APP_PASSWORD: '', DATABASE_URL: '',
+            GOOGLE_CREDENTIALS_JSON: JSON.stringify({ project_id: 'fake', client_email: 'a@example.test', private_key: 'x' }),
+        };
+        server = fork(path.join(__dirname, '..', 'server.js'), [], {
+            env, silent: true, execArgv: ['-r', path.join(__dirname, 'helpers', 'fake-google.js')],
+        });
+        output = '';
+        server.stdout.on('data', d => { output += d; });
+        server.stderr.on('data', d => { output += d; });
+        server.on('message', m => events.push(m));
+        socket = io(`http://localhost:${port}`, { transports: ['websocket'], reconnectionDelay: 100, reconnectionDelayMax: 200 });
+        socket.on('translation-result', d => shown.push(d.translated));
+        await new Promise((resolve) => {
+            socket.on('streaming-started', resolve);
+            socket.on('connect', () => socket.emit('start-streaming', { sourceLanguage: 'ro-RO', targetLang: 'en', mode: 'talks' }));
+        });
+    }
+    async function speak(ms, state = { tag: 1 }) {
+        for (const until = Date.now() + ms; Date.now() < until; await wait(50)) socket.emit('audio-data', chunk(state.tag++));
+        return state;
+    }
+    const audioTags = () => events.filter(e => e.ev === 'audio').map(e => e.first);
+
+    afterEach(async () => {
+        socket.close();
+        const exited = new Promise(resolve => server.once('exit', resolve));
+        server.kill('SIGKILL');
+        await exited;
+    });
+
+    it('shows the last words of the old stream and passes every audio chunk on, once and in order', async () => {
+        await start('final');
+        const { tag } = await speak(1800);
+        await wait(300);
+        expect(shown.join(' ')).to.contain('and the last words too');
+        expect(events.filter(e => e.ev === 'open').length).to.be.at.least(2);
+        expect(audioTags()).to.deep.equal(Array.from({ length: tag - 1 }, (_, i) => i + 1));
+    });
+
+    it('switches streams when the old one fails while finishing', async () => {
+        await start('error');
+        await speak(1800);
+        expect(events.some(e => e.ev === 'audio' && e.id === 1)).to.equal(true);
+    });
+
+    it('switches streams when Google never finishes the old one', async () => {
+        await start('silent');
+        const { tag } = await speak(6500);
+        await wait(300);
+        expect(events.some(e => e.ev === 'audio' && e.id === 1)).to.equal(true);
+        expect(audioTags()).to.deep.equal(Array.from({ length: tag - 1 }, (_, i) => i + 1));
+    });
+
+    it('survives Stop during the handover followed by a late stream error', async () => {
+        await start('error');
+        await speak(500);
+        while (!events.some(e => e.ev === 'end')) await wait(10);
+        socket.emit('stop-streaming');
+        await wait(600);
+        expect(events.filter(e => e.ev === 'open').length).to.equal(1);
+        expect(server.exitCode).to.equal(null);
+        expect(output).to.not.match(/uncaught/i);
+        await new Promise(resolve => { // the same connection can start again
+            socket.once('streaming-started', resolve);
+            socket.emit('start-streaming', { sourceLanguage: 'ro-RO', targetLang: 'en', mode: 'talks' });
+        });
+        await speak(200);
+        expect(events.some(e => e.ev === 'audio' && e.id === 1)).to.equal(true);
+    });
+});
