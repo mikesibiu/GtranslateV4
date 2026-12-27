@@ -14,6 +14,7 @@ const { TranslationServiceClient } = require('@google-cloud/translate').v3;
 const winston = require('winston');
 const path = require('path');
 const fs = require('fs');
+const { useGrammaticalForms } = require('./glossary-grammar');
 const billingDb = require('./billing-db');
 const { loadExtraWindows, isInCaptureWindow } = require('./capture-windows');
 const TranslationRulesEngine = require('./translation-rules-engine');
@@ -61,7 +62,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v247';
+const APP_VERSION = 'v248';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -686,11 +687,11 @@ app.post('/internal/translate-check', (req, res, next) => {
         if (translationModel === 'nmt') request.model = `${parent}/models/nmt`;
         const [response] = await translateClient.translateText(request);
         res.json({
-            results: sentences.map((source, i) => ({
-                source,
-                withGlossary: response.glossaryTranslations?.[i]?.translatedText ?? null,
-                withoutGlossary: response.translations?.[i]?.translatedText ?? null,
-            })),
+            results: sentences.map((source, i) => {
+                const withGlossary = response.glossaryTranslations?.[i]?.translatedText ?? null;
+                const withoutGlossary = response.translations?.[i]?.translatedText ?? null;
+                return { source, withGlossary, withoutGlossary, shown: useGrammaticalForms(withGlossary, withoutGlossary) };
+            }),
         });
     } catch (error) {
         logger.error('Translate-check error:', { error: error.message });
@@ -754,7 +755,7 @@ async function translateWithRetry(text, targetLang, sourceLanguage, clientId, ma
 
             // When a glossary was applied, prefer glossary_translations (glossary-aware result)
             const translation = (activeGlossaryPath && response.glossaryTranslations?.length)
-                ? response.glossaryTranslations[0].translatedText
+                ? useGrammaticalForms(response.glossaryTranslations[0].translatedText, response.translations?.[0]?.translatedText)
                 : response.translations[0].translatedText;
 
             return translation;
