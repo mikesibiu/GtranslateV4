@@ -20,7 +20,7 @@ describe('planned handover between recognition streams', function () {
     this.timeout(20000);
     let server, socket, events, shown, output;
 
-    async function start(scenario, limitMs = 1000) {
+    async function start(scenario, limitMs = 1000, script = null) {
         const port = await new Promise((resolve) => { // a port that is free right now
             const probe = net.createServer().listen(0, () => {
                 const free = probe.address().port;
@@ -30,7 +30,7 @@ describe('planned handover between recognition streams', function () {
         events = [];
         shown = [];
         const env = {
-            ...process.env, PORT: port, FAKE_SCENARIO: scenario, FAKE_LIMIT_MS: limitMs, NODE_ENV: 'test', APP_PASSWORD: '', DATABASE_URL: '',
+            ...process.env, PORT: port, FAKE_SCENARIO: scenario, FAKE_LIMIT_MS: limitMs, FAKE_SCRIPT: JSON.stringify(script), NODE_ENV: 'test', APP_PASSWORD: '', DATABASE_URL: '',
             GOOGLE_CREDENTIALS_JSON: JSON.stringify({ project_id: 'fake', client_email: 'a@example.test', private_key: 'x' }),
         };
         server = fork(path.join(__dirname, '..', 'server.js'), [], {
@@ -81,6 +81,26 @@ describe('planned handover between recognition streams', function () {
         await wait(300);
         expect(events.some(e => e.ev === 'audio' && e.id === 1)).to.equal(true);
         expect(audioTags()).to.deep.equal(Array.from({ length: tag - 1 }, (_, i) => i + 1));
+    });
+
+    it('shows a new sentence that differs from the last one by a word', async () => {
+        await start('script', 60000, [
+            [0, 'Și cuvântul era cu Dumnezeu.', true, 'And the word was with God.'],
+            [500, 'Și cuvântul era un dumnezeu.', true, 'And the word was a god.'],
+        ]);
+        await speak(1200);
+        expect(shown).to.have.length(2);
+        expect(shown[1]).to.match(/was a god/i);
+    });
+
+    it('does not show a sentence again when only its translation is reworded', async () => {
+        await start('script', 60000, [
+            [0, 'Frații au mers în oraș ca să predice azi.', false, 'The brothers went to the city to preach today.'],
+            [500, 'Frații au mers în oraș ca să predice azi. Chiar acum.', true, 'Today to preach the city the brothers went to.'],
+        ]);
+        await speak(1200);
+        expect(shown).to.deep.equal(['The brothers went to the city to preach today.']);
+        expect(output).to.contain('POST-TRANSLATION DUPLICATE');
     });
 
     it('survives Stop during the handover followed by a late stream error', async () => {
