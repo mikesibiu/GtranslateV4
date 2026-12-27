@@ -876,6 +876,22 @@ describe('TranslationRulesEngine', () => {
             expect(isDuplicate).to.be.true;
         });
 
+        it('shows a new sentence that differs from the last one by a word (2026-12-27, John 1:1)', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            engine.recordTranslatedOutput('And the word was with God.');
+            expect(engine.isTranslationDuplicate('And the word was a God.', 0)).to.be.false;
+            expect(engine.isTranslationDuplicate('And the word was with God. Always.', 0)).to.be.false; // adds a word
+            expect(engine.isTranslationDuplicate('And the word was a God.', 1)).to.be.false; // one leftover word
+        });
+
+        it('still hides an exact repeat, and a shown line that comes back reworded', () => {
+            const engine = new TranslationRulesEngine('talks', mockLogger);
+            engine.recordTranslatedOutput('And the word was with God.');
+            expect(engine.isTranslationDuplicate('and the word was with God.', 0)).to.be.true;
+            expect(engine.isTranslationDuplicate('the word was with God.', 0)).to.be.true;
+            expect(engine.isTranslationDuplicate('And the word was near God.', 6)).to.be.true;
+        });
+
         // ── 65% threshold boundary tests ──────────────────────────────────────────────
         // isTranslationDuplicate uses >= 0.65 (changed from 0.80 in Phase 1 security/quality
         // fixes). These tests guard against that threshold being silently reverted.
