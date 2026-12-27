@@ -18,6 +18,7 @@ const billingDb = require('./billing-db');
 const { loadExtraWindows, isInCaptureWindow } = require('./capture-windows');
 const TranslationRulesEngine = require('./translation-rules-engine');
 const StreamPauseDetector = require('./stream-pause-detector');
+const { GeminiSttStream, GEMINI_STT_MODEL } = require('./gemini-stt-stream');
 const { normalizeSourceForMT, applyTermMappings, verifyReligiousTerms, preserveSourceNumbers, preserveDates, extractByWordLCP, extractByAlignmentFallback, cleanEnglishOutput } = require('./translation-post-processor');
 const session = require('express-session');
 
@@ -61,7 +62,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v245';
+const APP_VERSION = 'v246';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -192,6 +193,14 @@ if (process.env.GOOGLE_CREDENTIALS_JSON_B64) {
         }
     }
 }
+
+// ===== SPEECH ENGINE =====
+// STT_ENGINE=gemini uses Gemini Transcribe Live, with Google Speech V1 as the automatic fallback.
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const GEMINI_STT_ENABLED = process.env.STT_ENGINE === 'gemini' && !!GEMINI_API_KEY;
+const MAX_GEMINI_FAILURES = 2;
+const GEMINI_HEALTHY_MS = 60000; // a session this old clears earlier failures
+const GEMINI_RETRY_MS = 4 * 60 * 1000; // after a fallback, try Gemini again at the next restart after this
 
 // ===== CHECK CREDENTIALS =====
 if (googleCredentials) {
@@ -919,6 +928,8 @@ io.on('connection', (socket) => {
     let pauseDetector = new StreamPauseDetector(); // Finds a pause to switch streams in
     let translationRules = null; // Centralized translation rules engine
     let currentMode = 'talks'; // Persist selected mode across restarts
+    let geminiFallbackAt = 0;
+    let geminiFailures = 0; // Consecutive Gemini failures; at the limit this connection uses Google Speech
     let consecutiveAudioTimeouts = 0; // Guard against infinite restart storm during silence
     let lastTextChangeTime = Date.now(); // Track when text last changed for pause detection
     // v160: full-text-then-extract restored with the KEY FIX: committedTranslation = translatedFull
@@ -1997,9 +2008,27 @@ io.on('connection', (socket) => {
                 singleUtterance: false
             };
 
-            recognizeStream = speechClient
-                .streamingRecognize(request)
+            if (!isRestart) geminiFailures = 0;
+            // One more chance: a single new failure goes straight back to Google Speech.
+            if (geminiFailures >= MAX_GEMINI_FAILURES && Date.now() - geminiFallbackAt > GEMINI_RETRY_MS) {
+                geminiFailures = MAX_GEMINI_FAILURES - 1;
+            }
+            const useGemini = GEMINI_STT_ENABLED && geminiFailures < MAX_GEMINI_FAILURES;
+            logger.info('🎙️ Speech engine', { clientId, engine: useGemini ? GEMINI_STT_MODEL : 'google-v1' });
+            recognizeStream = (useGemini
+                ? new GeminiSttStream({ apiKey: GEMINI_API_KEY, languageCode: currentLanguage, url: process.env.GEMINI_STT_URL })
+                : speechClient.streamingRecognize(request))
                 .on('error', (error) => {
+                    if (error.geminiFailure) {
+                        geminiFailures++;
+                        // Audio the failed session never sent goes first to the next one.
+                        audioBufferDuringRestart.unshift(...error.unsentAudio);
+                        const fallback = geminiFailures >= MAX_GEMINI_FAILURES;
+                        if (fallback) geminiFallbackAt = Date.now();
+                        logger.warn('Gemini speech stream failed', { clientId, error: error.message, geminiFailures, fallback });
+                        billingDb.logEvent({ clientId, kind: 'stt_error', detail: `${error.message}${fallback ? ' - using Google Speech from here' : ''}` });
+                        isDraining = true; // let the translation of the last words finish, then restart
+                    }
                     if (isDraining) {
                         logger.warn('Old stream failed while finishing', { clientId, error: error.message });
                         waitForLastTranslation();
@@ -2085,6 +2114,7 @@ io.on('connection', (socket) => {
                 })
                 .on('data', async (data) => {
                     consecutiveAudioTimeouts = 0; // Real data received — silence storm ended
+                    if (useGemini && Date.now() - streamStartedAt > GEMINI_HEALTHY_MS) geminiFailures = 0;
 
                     const result = data.results[0];
                     if (!result) return;
@@ -2613,7 +2643,8 @@ server.listen(PORT, async () => {
 
     // Initialize billing database
     const dbInitialized = billingDb.initializeDatabase(logger);
-    if (dbInitialized) {
+    // A second (beta) service shares the database; only the main one purges and captures.
+    if (dbInitialized && process.env.DISABLE_SCHEDULED_JOBS !== 'true') {
         await billingDb.createSchema(logger);
 
         // Purge old billing data (older than 90 days)
