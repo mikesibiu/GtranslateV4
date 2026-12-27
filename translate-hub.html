@@ -43,7 +43,7 @@
             flex-wrap: wrap;
             justify-content: center;
             width: 100%;
-            max-width: 620px;
+            max-width: 920px;
         }
 
         .card {
@@ -67,6 +67,7 @@
 
         .card.gtranslate { border-color: #e94560; }
         .card.gtranslate:hover { box-shadow: 0 8px 32px rgba(233,69,96,0.35); }
+        .card.beta:hover    { border-color: #00897b; }
         .card.phrase:hover  { border-color: #9c27b0; }
 
         .card-icon {
@@ -92,6 +93,7 @@
         }
 
         .badge-gtranslate { background: #e94560; color: #fff; }
+        .badge-beta      { background: #00897b; color: #fff; }
         .badge-phrase    { background: #9c27b0; color: #fff; }
         .badge-default   { background: #ffb300; color: #1a1a2e; }
 
@@ -123,6 +125,7 @@
 
         .card-open:hover { opacity: 0.85; }
         .card.gtranslate .card-open { background: #e94560; }
+        .card.beta     .card-open { background: #00897b; }
         .card.phrase   .card-open { background: #9c27b0; }
 
         footer {
@@ -158,6 +161,20 @@
                 Speech-to-Text V1 and Google Translate.
             </div>
             <div class="card-meta">Google STT · 305s session limit</div>
+            <div class="card-open">Open</div>
+        </a>
+
+        <a class="card beta" href="https://gtranslate-beta-mysysadmin-d98f7656.cloud.mistral.run">
+            <div class="card-icon">🧪</div>
+            <div class="card-name">
+                GTranslate Beta
+                <span class="card-badge badge-beta">GEMINI</span>
+            </div>
+            <div class="card-desc">
+                The same app with Google's newer Gemini speech recognition.
+                If anything goes wrong, use GTranslate V4.
+            </div>
+            <div class="card-meta">Gemini Transcribe Live · test version</div>
             <div class="card-open">Open</div>
         </a>
 
