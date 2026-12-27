@@ -3641,3 +3641,47 @@ describe('v245: "cu înțelepciune" is "wisely"', () => {
         });
     });
 });
+
+describe('v248: 2026-12-27 automatic review', () => {
+    const { normalizeSourceForMT, cleanEnglishOutput } = require('../translation-post-processor');
+    [
+        ['la Turnu de Veghe, să', 'la Turnul de Veghe, să'],
+        ['graful 2 ne spune', 'paragraful 2 ne spune'],
+        ['spune ceva lang:Romanian și apoi', 'spune ceva și apoi'],
+        ['a fost aici spk:0 și acolo', 'a fost aici și acolo'],
+        ['a mers la templuChiar atunci', 'a mers la templu Chiar atunci'],
+        ['lumina adevăruluiȘi avem', 'lumina adevărului Și avem'],
+        ['ce facem?Stabilim planul', 'ce facem? Stabilim planul'],
+        ['nu era ușor.Să mergem', 'nu era ușor. Să mergem'],
+    ].forEach(([heard, want]) => it(`repairs "${heard}"`, () => expect(normalizeSourceForMT(heard)).to.equal(want)));
+    ['Turnu Măgurele e un oraș', 'avem graful complet', 'YouTube și WhatsApp', 'citim pe jw.org azi', 'Dacă vrei, Ce faci?',
+        'în 607 î.Hr. Ierusalimul', 'în anul 33 d.Hr. Isus', 'citim pe jw.Org azi']
+        .forEach(t => it(`leaves "${t}" alone`, () => expect(normalizeSourceForMT(t)).to.equal(t)));
+    it('keeps a markup-only source (empty MT call would fail)', () => {
+        expect(normalizeSourceForMT('spk:0 spk:0')).to.equal('spk:0 spk:0');
+    });
+    [
+        ['spk:0 spk:0 spk:0', ''],
+        ['everything was fine. spk:0', 'everything was fine.'],
+        ['lang:English As we all know', 'As we all know'],
+        ['the temple fraudEven so', 'the temple fraud Even so'],
+        ['the light of truthAnd we have it', 'the light of truth And we have it'],
+        ['he said yes.Then he left', 'he said yes. Then he left'],
+        ['spk:0.', ''],
+        ['Amen spk:0.Then we sang', 'Amen. Then we sang'],
+    ].forEach(([mt, want]) => it(`cleans "${mt}"`, () => expect(cleanEnglishOutput(mt, true)).to.equal(want)));
+    ['We watched it on YouTube and WhatsApp.', 'Open PowerPoint, JavaScript or LinkedIn.', 'Visit jw.org today.', 'His language: English.',
+        'Search wikiHow for it.', 'Visit jw.Org today.', 'In 607 B.C.E. Jerusalem fell.']
+        .forEach(t => it(`leaves "${t}" alone`, () => expect(cleanEnglishOutput(t, true)).to.equal(t)));
+    it('cleanEnglishOutput is idempotent on markup next to punctuation', () => {
+        const once = cleanEnglishOutput('Amen spk:0.Then we sang', true);
+        expect(cleanEnglishOutput(once, true)).to.equal(once);
+    });
+    it('markup in the source is not taken for a spoken number', () => {
+        const { preserveSourceNumbers } = require('../translation-post-processor');
+        expect(preserveSourceNumbers('spk:0', 'Chapter 5')).to.equal('Chapter 5');
+    });
+    it('cedilla forms of glued starters are split too', () => {
+        expect(normalizeSourceForMT('lumina adevăruluiŞi avem')).to.equal('lumina adevărului Şi avem');
+    });
+});

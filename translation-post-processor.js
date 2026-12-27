@@ -1454,6 +1454,7 @@ function verifyReligiousTerms(translated, sourceText, targetLang) {
  * @returns {string} Translation with numbers restored from source
  */
 function preserveSourceNumbers(sourceText, translatedText) {
+    sourceText = stripSttMarkup(sourceText); // "spk:0" is not a number the speaker said
     const numberRegex = /\d+(?:\.\d{3})+|\d+(?:[.,]\d+)?/g;
     const sourceNumbers = sourceText.match(numberRegex) || [];
     if (sourceNumbers.length === 0) return translatedText;
@@ -2042,18 +2043,44 @@ const RO_STT_REPAIRS_2026_12_27 = [
     ['<al lui alității>', 'gi', 'al loialității'],
     ['<tineri respirați>', 'gi', 'tineri exilați'],
 ];
+// 2026-12-27 automatic review (Sunday meeting).
+const RO_STT_REPAIRS_2026_12_27_B = [
+    ['<([Tt])urnu (de [Vv]eghe)>', 'g', '$1urnul $2'],                             // left untranslated as a place name
+    ['<graful (\\d{1,2})>', 'gi', 'paragraful $1'],                             // "chart 2" (cut-off "paragraful")
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
     ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20, ...RO_STT_REPAIRS_2026_12_20_B, ...RO_STT_REPAIRS_2026_12_24,
-    ...RO_STT_REPAIRS_2026_12_27].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_12_27, ...RO_STT_REPAIRS_2026_12_27_B].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates
  * still see the original). ro-RO STT output carries no punctuation, so Google must guess where
  * "nu" belongs; these repair the two cases where it predictably guesses wrong.
  */
+// The recogniser sometimes emits speaker/language markup ("spk:0", "lang:English") as words
+// (2026-12-27: 7 rows). Never genuine speech; both the Romanian and the English are cleaned.
+const STT_MARKUP_RE = /(^|\s)(?:spk:\d+|lang:(?:English|Romanian|Română|Engleză))(?=\s|[.,;:!?]|$)/gi;
+function stripSttMarkup(text) {
+    if (!/(?:spk|lang):/i.test(text)) return text;
+    return text.replace(STT_MARKUP_RE, '$1').replace(/\s{2,}/g, ' ').trim();
+}
+// Romanian sentence starters seen glued to the previous word by the recogniser
+// ("templuChiar", "adevăruluiȘi"); only these are split, so brand names stay whole.
+const RO_GLUED_STARTER_RE = /(\p{Ll}{3,})(Chiar|[ȘŞ]i|Să|Dar|Iar|Deci|Însă|Apoi|Atunci|A[șş]a|Pentru|Cum|Ce)(?![\p{L}\p{N}])/gu;
+// The previous word must start lowercase, which keeps YouTube/LinkedIn whole (and leaves
+// "JehovahAnd" unsplit); wikiHow is the one known brand that would still match.
+const EN_GLUED_STARTER_RE = /\b(?!wikiHow\b)([a-z]{3,})(And|But|Even|So|The|Then|This|That|We|He|She|They|What|How|Why|Therefore|Also)\b/g;
+
 function normalizeSourceForMT(text) {
     let s = text;
+    // Markup only: if nothing else is left, keep the text (an empty MT call would fail) and let
+    // cleanEnglishOutput empty the English, which the server then skips.
+    const unmarked = stripSttMarkup(s);
+    if (unmarked) s = unmarked;
+    // Sentences glued without a space: "ușor.Să", "facem?Stabilim", "templuChiar".
+    // Two lowercase letters before the dot keep "î.Hr." / "d.Hr." whole; Org/Com keeps "jw.Org".
+    s = s.replace(/(\p{Ll}{2})([.?!])(?!(?:Org|ORG|Com|Net)(?!\p{L}))(\p{Lu})/gu, '$1$2 $3').replace(RO_GLUED_STARTER_RE, '$1 $2');
     // STT capitalises a verb right after "nu" when it guesses a sentence break, and Google then
     // splits the negation off: "nu Este meritul meu" → "no. It is my merit" (meaning inverted).
     // Lowercasing re-attaches it. Replayed on history: 2 rows fixed, the only other already read
@@ -2103,8 +2130,12 @@ function normalizeSourceForMT(text) {
  */
 function cleanEnglishOutput(text, sourceIsRomanian = true) {
     if (!text) return text;
-    let s = text.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+    const zeroWidthFree = text.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+    let s = stripSttMarkup(zeroWidthFree);
+    // Markup was all there was (apart from punctuation): show nothing rather than a lone ".".
+    if (s !== zeroWidthFree && !/[\p{L}\p{N}]/u.test(s)) return '';
     s = s.replace(/\s+([,.;:!?])/g, '$1');
+    s = s.replace(/([a-z]{2})([.?!])(?!(?:Org|ORG|Com|Net)\b)([A-Z])(?=[a-z])/g, '$1$2 $3').replace(EN_GLUED_STARTER_RE, '$1 $2');
     s = s.replace(/(\w) (['’](?:s|re|ve|ll|d)|n['’]t)\b/g, '$1$2');
     s = s.replace(/\s{2,}/g, ' ');
     if (sourceIsRomanian) {
