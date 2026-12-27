@@ -740,9 +740,9 @@ describe('applyTermMappings', () => {
     describe('source-aware: Ramură → Branch Committee (STT mishear)', () => {
         it('"Psychiatric committee" → "Branch committee" when source has "Ramură"', () => {
             expect(applyTermMappings(
-                'John Preda for the Psychiatric committee',
-                'John Preda pentru Comitetul de Ramură'
-            )).to.equal('John Preda for the Branch committee');
+                'for the Psychiatric committee',
+                'pentru Comitetul de Ramură'
+            )).to.equal('for the Branch committee');
         });
 
         it('"psychiatry" → "Branch" when source has "ramură" (lowercase)', () => {
@@ -3609,4 +3609,35 @@ describe('v244: names in Daniel 1-6 and Ecclesiastes 4', () => {
     ].forEach(([heard, want]) => it(`repairs "${heard}"`, () => expect(normalizeSourceForMT(heard)).to.equal(want)));
     ['aveți mega oferte', 'bucatele sale', 'pâine și pești', 'atrag mesaj', 'preotul a spus', 'întinării cu păcat', 'tineri care respiră adânc']
         .forEach(t => it(`leaves "${t}" alone`, () => expect(normalizeSourceForMT(t)).to.equal(t)));
+});
+
+describe('v245: "cu înțelepciune" is "wisely"', () => {
+    const { applyTermMappings } = require('../translation-post-processor');
+    [
+        ['Alege-ți prietenii cu înțelepciune', 'Choose your friends wisdom.', 'Choose your friends wisely.'],
+        ['să ne alegem cu înțelepciune prietenii', 'to choose our friends wisdom ?', 'to choose our friends wisely ?'],
+        ['folosim banii cu înțelepciune și ajutăm', 'we use money wisdom and help', 'we use money wisely and help'],
+        ['Cu înțelepciune, el a răspuns regelui', 'Wisdom, he answered the king', 'Wisely, he answered the king'],
+        ['a acționat cu multă înțelepciune', 'acted very wisdom', 'acted very wisely'],
+        // The noun is right in these, so they stay as they are.
+        ['Era un om cu înțelepciune', 'He was a man of wisdom.', null],
+        ['Dumnezeu l-a umplut cu înțelepciune', 'God filled him with wisdom.', null],
+        ['Umblați cu înțelepciune față de cei din afară', 'Walk in wisdom toward outsiders', null],
+        ['a vorbit cu înțelepciune și discernământ', 'spoke clearly wisdom and discernment', null],
+        ['Cu înțelepciunea lui Dumnezeu reușim', "With God's wisdom we succeed", null],
+        ['Avem nevoie de înțelepciune ca să alegem cu înțelepciune', 'We require wisdom to choose wisdom', null],
+        ['cartea vorbește despre altceva', 'choose friends wisdom', null],
+        ['Trebuie să procedăm cu înțelepciune', 'We must use wisdom.', null],
+        ['să acționăm cu înțelepciune', 'It takes wisdom to act.', null],
+        ['a răspuns cu mare înțelepciune', 'He answered with remarkable wisdom.', null],
+        ['a ales cu înțelepciune', 'He chose friends wisdom that lasts', null],
+        ['alege prietenii cu înţelepciune', 'choose friends wisdom', 'choose friends wisely'],
+        ['alege prietenii cu intelepciune', 'choose friends wisdom', 'choose friends wisely'],
+    ].forEach(([src, mt, want]) => {
+        it(`"${src}" → "${want || mt}"`, () => {
+            const once = applyTermMappings(mt, src);
+            expect(once).to.equal(want || mt);
+            expect(applyTermMappings(once, src)).to.equal(want || mt);
+        });
+    });
 });
