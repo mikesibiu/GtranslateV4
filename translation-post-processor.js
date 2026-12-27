@@ -376,11 +376,27 @@ function applyTermMappings(text, sourceText = '') {
 
     // Source-aware fix: "Comitetul de Ramură" (Branch Committee) — STT mishears "Ramură"
     // (branch) as something that Google Translate renders as "psychiatric" or similar.
-    // Confirmed: 2026-05-17 live — "John Preda pentru Comitetul de Ramură" →
-    // "John Preda for the Psychiatric committee" (should be "Branch Committee").
+    // Confirmed: 2026-05-17 live — "pentru Comitetul de Ramură" →
+    // "for the Psychiatric committee" (should be "Branch Committee").
     if (/ramur/i.test(sourceText)) {
         result = result.replace(/\bpsychiatric\b/gi, 'Branch');
         result = result.replace(/\bpsychiatry\b/gi, 'Branch');
+    }
+
+    // "cu înțelepciune" (wisely): the glossary entry înțelepciune→wisdom gives "choose your friends
+    // wisdom". A glossary phrase entry cannot fix it: it also turns "a man of wisdom" into "a man of
+    // wisely" (measured 2026-12-27). So correct it only where the English has no word that takes the
+    // noun, and only when every înțelepciune in the source is part of that phrase.
+    const wiselyPhrase = /(?<!\p{L})cu\s+(?:mult[ăa]\s+|mare\s+)?[îi]n[țţt]elepciune(?!\p{L})(?!\s+[șşs]i\s+(?:discern|pricep|cuno))/giu;
+    const wiselyCount = (sourceText.match(wiselyPhrase) || []).length;
+    if (wiselyCount > 0 && wiselyCount === (sourceText.match(/[îi]n[țţt]elepciun/giu) || []).length) {
+        const takesNoun = /^(?:with|of|in|by|through|from|for|to|and|or|the|a|his|her|their|our|your|my|its|this|that|such|some|any|much|more|great|godly|true|divine|practical|have|has|had|having|need|needs|give|gives|gave|given|show|shows|showed|get|getting|gain|gains|gained|gaining|acquire|speak|speaks|spoke|use|uses|used|using|exercis\w*|display\w*|demonstrat\w*|showing|giving|needed|requir\w*|take|takes|took|lack\w*|seek\w*|is|was|be|deep|real|heavenly|spiritual|good|all)$|['’]s?$/i;
+        const takesNounPhrase = /\b(?:with|in|of)\s+[\p{L}'’-]+\s+$/iu; // "with considerable wisdom"
+        result = result
+            .replace(/(^|[.!?]\s+)Wisdom(?=,)/g, '$1Wisely')
+            .replace(/([\p{L}'’]+)(\s+)wisdom\b(?!\s+(?:of|that|which|from|is|was)\b)/gu,
+                (m, before, gap, at, all) => (takesNoun.test(before) || takesNounPhrase.test(all.slice(0, at) + before + gap)
+                    ? m : `${before}${gap}wisely`));
     }
 
     // "sclavul fidel și prevăzător" = "the faithful and discreet slave" (Matthew 24:45)
