@@ -41,6 +41,9 @@ class GTranslateV4Client {
 
         // Text-to-Speech
         this.ttsEnabled = false;
+        this.voicePaused = false; // see pauseVoice in client-tts.js
+        this.voicePausedBox = document.getElementById('voicePaused');
+        document.getElementById('voiceResume').addEventListener('click', () => this.resumeVoice(5 * 60 * 1000));
         this.speechSynthesis = window.speechSynthesis;
         this.currentUtterance = null;
         this.ttsQueue = []; // Queue for pending translations to speak
@@ -456,6 +459,8 @@ class GTranslateV4Client {
             }
         });
 
+        this.socket.on('voice-echo', () => { if (this.isRecording) this.pauseVoice(); }); // not after Stop
+
         this.socket.on('streaming-stopped', (data) => {
             console.log('⏹️ Streaming stopped', data);
         });
@@ -502,6 +507,7 @@ class GTranslateV4Client {
             this.audioContext.resume().catch(err => console.warn('⚠️ Could not resume audio:', err.message));
         }
         this.socket.emit('start-streaming', this.streamingRequest);
+        this.socket.emit('voice', this.ttsEnabled && !this.voicePaused); // may have changed since Start
         this.sendBufferedAudio();
     }
 
@@ -526,6 +532,7 @@ class GTranslateV4Client {
                 // Handle TTS auto-enable for EarBuds mode
                 const enableTTS = option.dataset.enableTts === 'true';
                 this.ttsEnabled = enableTTS;
+                this.resumeVoice();
 
                 // Show/hide TTS rate control and voice selection based on TTS state
                 if (this.ttsRateContainer) {

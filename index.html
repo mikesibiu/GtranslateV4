@@ -638,12 +638,14 @@
                 min-width: 50px;
             }
         }
+            .voice-paused { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin: 15px 0; padding: 12px; border-radius: 8px; background: #fff3e0; color: #6d3c00; border: 1px solid #ffb74d; }
+        .voice-paused[hidden] { display: none; }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="header">
-            <h1>🌐 GTranslate V5 <span style="color: #999; font-size: 0.4em; font-weight: normal;">v246</span> <span style="color: #ffd54f; font-size: 0.5em;">BETA</span></h1>
+            <h1>🌐 GTranslate V5 <span style="color: #999; font-size: 0.4em; font-weight: normal;">v249</span> <span style="color: #ffd54f; font-size: 0.5em;">BETA</span></h1>
             <p>Real-time Speech Translation powered by Google Cloud</p>
             <div style="margin-top: 10px;">
                 <a href="/billing" style="color: white; text-decoration: none; background: rgba(255,255,255,0.2); padding: 8px 16px; border-radius: 5px; font-size: 0.9em;" target="_blank">💰 View Billing</a>
@@ -729,6 +731,12 @@
                     </select>
                 </div>
             </div>
+        </div>
+
+        <!-- Shown when the microphone hears the app's own voice (earbuds out) -->
+        <div id="voicePaused" class="voice-paused" role="alert" hidden>
+            <span>🔇 Voice paused: the English was playing out loud. Put your earbuds in, then tap:</span>
+            <button id="voiceResume" type="button" class="btn btn-start btn-compact">🔊 Speak again</button>
         </div>
 
         <!-- Voice Selection (for testing) -->

@@ -542,10 +542,9 @@ stopRecording() {
     this.lastTranslationTime = 0;
 
     // Stop any playing speech and clear queue
+    this.resumeVoice(); // a new Start speaks again
     if (this.speechSynthesis) {
-        this.speechSynthesis.cancel();
-        this.ttsQueue = []; // Clear pending translations
-        this.isSpeaking = false;
+        this.clearSpeech();
         console.log('🔇 TTS stopped and queue cleared');
     }
 },

@@ -14,11 +14,13 @@ const { TranslationServiceClient } = require('@google-cloud/translate').v3;
 const winston = require('winston');
 const path = require('path');
 const fs = require('fs');
+const { useGrammaticalForms } = require('./glossary-grammar');
 const billingDb = require('./billing-db');
 const { loadExtraWindows, isInCaptureWindow } = require('./capture-windows');
 const TranslationRulesEngine = require('./translation-rules-engine');
 const StreamPauseDetector = require('./stream-pause-detector');
 const { GeminiSttStream, GEMINI_STT_MODEL } = require('./gemini-stt-stream');
+const { EchoDetector } = require('./romanian-speech-filter');
 const { normalizeSourceForMT, applyTermMappings, verifyReligiousTerms, preserveSourceNumbers, preserveDates, extractByWordLCP, extractByAlignmentFallback, cleanEnglishOutput } = require('./translation-post-processor');
 const session = require('express-session');
 
@@ -62,7 +64,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v246';
+const APP_VERSION = 'v249';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -695,11 +697,11 @@ app.post('/internal/translate-check', (req, res, next) => {
         if (translationModel === 'nmt') request.model = `${parent}/models/nmt`;
         const [response] = await translateClient.translateText(request);
         res.json({
-            results: sentences.map((source, i) => ({
-                source,
-                withGlossary: response.glossaryTranslations?.[i]?.translatedText ?? null,
-                withoutGlossary: response.translations?.[i]?.translatedText ?? null,
-            })),
+            results: sentences.map((source, i) => {
+                const withGlossary = response.glossaryTranslations?.[i]?.translatedText ?? null;
+                const withoutGlossary = response.translations?.[i]?.translatedText ?? null;
+                return { source, withGlossary, withoutGlossary, shown: useGrammaticalForms(withGlossary, withoutGlossary) };
+            }),
         });
     } catch (error) {
         logger.error('Translate-check error:', { error: error.message });
@@ -763,7 +765,7 @@ async function translateWithRetry(text, targetLang, sourceLanguage, clientId, ma
 
             // When a glossary was applied, prefer glossary_translations (glossary-aware result)
             const translation = (activeGlossaryPath && response.glossaryTranslations?.length)
-                ? response.glossaryTranslations[0].translatedText
+                ? useGrammaticalForms(response.glossaryTranslations[0].translatedText, response.translations?.[0]?.translatedText)
                 : response.translations[0].translatedText;
 
             return translation;
@@ -917,6 +919,7 @@ io.on('connection', (socket) => {
     let restartAttempts = 0; // Track restart attempts
     const MAX_RESTART_ATTEMPTS = 10; // Maximum auto-restart attempts
     let audioBufferDuringRestart = []; // Buffer audio during stream restarts
+    let replayedChunks = 0; // of those, audio put back to be heard again; does not count towards the limit
     let audioBufferWarned = false; // Flag to log buffer-full warning only once
     let streamDurationTimer = null; // Proactive restart timer (290s)
     // Max chunks to buffer (~85 ms each, ~10 s). Must outlast both planned-restart timeouts.
@@ -929,6 +932,11 @@ io.on('connection', (socket) => {
     let translationRules = null; // Centralized translation rules engine
     let currentMode = 'talks'; // Persist selected mode across restarts
     let geminiFallbackAt = 0;
+    let lastEchoRestart = 0;
+    let voiceOn = false; // The phone speaks the English (EarBuds mode, not paused)
+    let voiceOffAt = 0;
+    const voiceAudible = () => voiceOn || Date.now() - voiceOffAt < 5000; // its last words may still be on the way
+    const echoDetector = new EchoDetector(); // Notices the app's own voice coming back through the microphone
     let geminiFailures = 0; // Consecutive Gemini failures; at the limit this connection uses Google Speech
     let consecutiveAudioTimeouts = 0; // Guard against infinite restart storm during silence
     let lastTextChangeTime = Date.now(); // Track when text last changed for pause detection
@@ -1468,6 +1476,7 @@ io.on('connection', (socket) => {
         lastInterimText = ''; // BUG-13: prevent stale pause-timer retranslation after restart
         clearDrainState();
         audioBufferDuringRestart = []; // Audio of an ended session must not open the next one
+        replayedChunks = 0;
 
         // Cancel proactive stream duration timer
         if (streamDurationTimer) {
@@ -1857,6 +1866,7 @@ io.on('connection', (socket) => {
 
                     translationRules.recordTranslation(fullText, emitted);
 
+                    echoDetector.shown(emitted);
                     socket.emit('translation-result', {
                         original: newText,
                         translated: emitted,
@@ -2016,13 +2026,17 @@ io.on('connection', (socket) => {
             const useGemini = GEMINI_STT_ENABLED && geminiFailures < MAX_GEMINI_FAILURES;
             logger.info('🎙️ Speech engine', { clientId, engine: useGemini ? GEMINI_STT_MODEL : 'google-v1' });
             recognizeStream = (useGemini
-                ? new GeminiSttStream({ apiKey: GEMINI_API_KEY, languageCode: currentLanguage, url: process.env.GEMINI_STT_URL })
+                ? new GeminiSttStream({ apiKey: GEMINI_API_KEY, languageCode: currentLanguage, url: process.env.GEMINI_STT_URL, isEcho: text => voiceAudible() && echoDetector.matches(text) })
                 : speechClient.streamingRecognize(request))
                 .on('error', (error) => {
                     if (error.geminiFailure) {
-                        geminiFailures++;
+                        // The voice is paused after an echo, so one a minute is not Gemini's failure.
+                        const firstEcho = error.echo && Date.now() - lastEchoRestart > 60000;
+                        if (error.echo) lastEchoRestart = Date.now();
+                        if (!firstEcho) geminiFailures++;
                         // Audio the failed session never sent goes first to the next one.
                         audioBufferDuringRestart.unshift(...error.unsentAudio);
+                        replayedChunks += error.unsentAudio.length;
                         const fallback = geminiFailures >= MAX_GEMINI_FAILURES;
                         if (fallback) geminiFallbackAt = Date.now();
                         logger.warn('Gemini speech stream failed', { clientId, error: error.message, geminiFailures, fallback });
@@ -2093,6 +2107,13 @@ io.on('connection', (socket) => {
                             code: error.code
                         });
                     }
+                })
+                .on('foreign', (removed) => {
+                    logger.info('🧹 Left out: not Romanian speech', { clientId, removed: removed.join(' | ').substring(0, 300) });
+                    if (!sessionActive || !voiceAudible() || !removed.some(text => echoDetector.isEcho(text))) return;
+                    logger.warn('🔁 The spoken English is reaching the microphone', { clientId });
+                    billingDb.logEvent({ clientId, kind: 'voice_echo', detail: removed.join(' | ') });
+                    socket.emit('voice-echo');
                 })
                 .on('end', () => {
                     if (isDraining) return waitForLastTranslation();
@@ -2307,6 +2328,7 @@ io.on('connection', (socket) => {
                     }
                 }
                 audioBufferDuringRestart = []; // Clear buffer
+                replayedChunks = 0;
                 audioBufferWarned = false;
             }
 
@@ -2331,6 +2353,7 @@ io.on('connection', (socket) => {
             // No stream will take the audio: stop buffering, and let the page say so.
             isRestarting = false;
             audioBufferDuringRestart = [];
+            replayedChunks = 0;
             socket.emit('start-error', { message: error.message });
         }
     }
@@ -2365,6 +2388,7 @@ io.on('connection', (socket) => {
         const validModes = ['talks', 'earbuds'];
         const selectedMode = mode && validModes.includes(mode) ? mode : 'talks';
         currentMode = selectedMode;
+        voiceOn = selectedMode === 'earbuds';
 
         // Guard: clean up existing gRPC stream before starting a new one.
         // Without this, a duplicate start-streaming event leaks the old stream.
@@ -2408,7 +2432,7 @@ io.on('connection', (socket) => {
         // Buffer audio during restart to prevent gaps
         if ((isRestarting || isDraining) && sessionActive) {
             if ((audioData?.byteLength ?? Infinity) > MAX_AUDIO_CHUNK_SIZE) return;
-            if (audioBufferDuringRestart.length < MAX_AUDIO_BUFFER_SIZE) {
+            if (audioBufferDuringRestart.length < MAX_AUDIO_BUFFER_SIZE + replayedChunks) {
                 audioBufferDuringRestart.push(audioData);
             } else if (!audioBufferWarned) {
                 logger.warn('⚠️ Audio buffer full during restart - dropping chunks', {
@@ -2564,6 +2588,11 @@ io.on('connection', (socket) => {
     });
 
     // Stop streaming
+    socket.on('voice', (on) => {
+        if (voiceOn && !on) voiceOffAt = Date.now();
+        voiceOn = on === true;
+    });
+
     socket.on('stop-streaming', () => {
         logger.info('⏹️ Stopping speech recognition stream', {
             clientId,

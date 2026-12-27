@@ -438,7 +438,7 @@ async function purgeOldArchive() {
     return result.rowCount;
 }
 
-const EVENT_KINDS = new Set(['client_connected', 'client_disconnected', 'speech_skipped', 'stt_error']);
+const EVENT_KINDS = new Set(['client_connected', 'client_disconnected', 'speech_skipped', 'stt_error', 'voice_echo']);
 
 /**
  * Record a meeting event (see meeting_events). Fire-and-forget: never throws, never blocks

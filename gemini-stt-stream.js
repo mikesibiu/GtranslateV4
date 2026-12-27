@@ -7,10 +7,14 @@
  * the events data ({ results: [{ isFinal, alternatives: [{ transcript }] }] }), error, end and close.
  *
  * Any failure delivers the words already heard, then is emitted once as an error with `geminiFailure: true`, so the server can count it and
- * fall back to Google Speech. `unsentAudio` holds audio that never left because the session did not open.
+ * fall back to Google Speech. For Romanian, anything else Gemini writes is taken out and emitted as `foreign`.
+ * After hearing English, Gemini goes on in English: it translates the Romanian itself. Only a new session
+ * stops that, so it fails with the audio since the last good words in `unsentAudio`. When the English is
+ * the app's own voice (isEcho) there is nothing to hear again, and the error has `echo: true`. `unsentAudio` holds audio that never left because the session did not open.
  */
 const { EventEmitter } = require('events');
 const WebSocket = require('ws');
+const { filterRomanian, isInvented } = require('./romanian-speech-filter');
 
 const GEMINI_STT_MODEL = 'gemini-transcribe-live-1';
 const GEMINI_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
@@ -56,6 +60,11 @@ class Downsampler {
     }
 }
 
+const FOREIGN_WORDS = { interim: 6, final: 4 }; // this many words and nothing Romanian: Gemini has changed language
+const REPLAY_MS = 20000; // most audio to hear again after that
+const BYTES_PER_MS = 96; // 48 kHz PCM16
+const wordCount = (texts) => texts.join(' ').split(/\s+/).filter(Boolean).length;
+
 const LEADING_PUNCTUATION = /^[\s.,:;!?…]+/; // left over from the sentence before
 const wordKey = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -72,8 +81,9 @@ function dropRepeatedStart(interim, lastFinal) {
 }
 
 class GeminiSttStream extends EventEmitter {
-    constructor({ apiKey, languageCode, url = GEMINI_URL, timing = {} }) {
+    constructor({ apiKey, languageCode, url = GEMINI_URL, timing = {}, isEcho = () => false }) {
         super();
+        this.isEcho = isEcho;
         this.timing = { ...DEFAULT_TIMING, ...timing };
         this.writable = true;
         this.readable = true;
@@ -81,8 +91,13 @@ class GeminiSttStream extends EventEmitter {
         this.ready = false;
         this.ending = false;
         this.queue = []; // original chunks, held until the session is open
+        this.recent = []; // chunks already sent, for a replay: { at: ms from the session start, chunk }
+        this.sentMs = 0;
+        this.replayFrom = 0; // where the words not delivered yet begin
+        this.holdReplay = false; // the last final ended in English: keep that place
         this.pending = ''; // words heard but not final yet
         this.lastFinal = '';
+        this.romanianOnly = /^ro\b/i.test(languageCode);
         this.downsampler = new Downsampler();
         this.timers = {};
         this.missedPongs = 0;
@@ -110,6 +125,9 @@ class GeminiSttStream extends EventEmitter {
     }
 
     sendAudio(chunk) {
+        this.recent.push({ at: this.sentMs, chunk });
+        this.sentMs += chunk.length / BYTES_PER_MS;
+        while (this.recent[0].at < this.sentMs - REPLAY_MS) this.recent.shift();
         const data = this.downsampler.process(chunk);
         if (data.length) this.send({ realtimeInput: { audio: { data: data.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
     }
@@ -146,25 +164,42 @@ class GeminiSttStream extends EventEmitter {
         if (message.setupComplete) return this.onReady();
 
         const content = message.serverContent || {};
-        const interim = dropRepeatedStart(content.interimInputTranscription?.text || '', this.lastFinal);
-        const final = (content.inputTranscription?.text || '').replace(LEADING_PUNCTUATION, '').trim();
+        const heardInterim = content.interimInputTranscription?.text || '';
+        const heardFinal = (content.inputTranscription?.text || '').replace(LEADING_PUNCTUATION, '').trim();
+        if (message.voiceActivity?.type === 'ACTIVITY_START' && !this.pending && !this.holdReplay) {
+            const at = parseFloat(message.voiceActivity.audioOffset) * 1000;
+            if (at > this.replayFrom) this.replayFrom = at;
+        }
         if (message.voiceActivity?.type === 'ACTIVITY_START' && !this.timers.noText) {
             this.timers.noText = setTimeout(() => this.fail('speech detected but no text returned'), this.timing.noTextMs);
         }
-        if (interim || final || message.voiceActivity?.type === 'ACTIVITY_END') {
+        if (heardInterim || heardFinal || message.voiceActivity?.type === 'ACTIVITY_END') {
             clearTimeout(this.timers.noText);
             this.timers.noText = null;
         }
+        if (heardFinal) {
+            const { kept, removed } = this.speech(heardFinal, true);
+            if (this.destroyed) return; // changed language
+            // A final that is all invented text must not take the live words before it with it.
+            const final = kept || this.pending;
+            this.pending = '';
+            this.lastFinal = heardFinal;
+            // Finals come about a second late. If this one ended in English, that part is still to be heard again.
+            const endsInEnglish = removed.length && wordCount(removed.slice(-1)) >= FOREIGN_WORDS.final
+                && heardFinal.replace(/\s+/g, ' ').endsWith(removed[removed.length - 1]);
+            if (final) {
+                this.holdReplay = !!endsInEnglish;
+                if (!endsInEnglish) this.replayFrom = Math.max(this.replayFrom, this.sentMs - 1000);
+                this.result(final, true);
+            }
+        }
+        const interim = this.speech(dropRepeatedStart(content.interimInputTranscription?.text || '', this.lastFinal)).kept;
+        if (this.destroyed) return;
         if (interim) {
             this.pending = interim;
             this.result(interim, false);
         }
-        if (final) {
-            this.pending = '';
-            this.lastFinal = final;
-            this.result(final, true);
-        }
-        if (this.ending && (interim || final)) this.waitForLastWords();
+        if (this.ending && (heardInterim || heardFinal)) this.waitForLastWords();
     }
 
     onReady() {
@@ -178,6 +213,23 @@ class GeminiSttStream extends EventEmitter {
             if (this.ws.readyState === WebSocket.OPEN) this.ws.ping();
         }, this.timing.pingMs);
         if (this.ending) this.closeAudio();
+    }
+
+    /** The part of the text that can be this speaker; what is taken out of a final is reported. */
+    speech(text, isFinal = false) {
+        if (!text || !this.romanianOnly) return { kept: text, removed: [] };
+        const { text: kept, removed } = filterRomanian(text);
+        const changedLanguage = !kept && !this.ending && !removed.some(isInvented) // invented text passes by itself
+            && wordCount(removed) >= (isFinal ? FOREIGN_WORDS.final : FOREIGN_WORDS.interim);
+        // Ask before reporting: the report may pause the voice.
+        const echo = changedLanguage && this.isEcho(removed.join(' '));
+        if (removed.length && (isFinal || changedLanguage)) this.emit('foreign', removed);
+        if (changedLanguage) {
+            if (!echo) this.pending = ''; // part of the audio that is heard again
+            const replay = echo ? [] : this.recent.filter(r => r.at >= this.replayFrom - 300).map(r => r.chunk);
+            this.fail(echo ? 'heard the spoken English' : 'not writing Romanian any more', replay, echo);
+        }
+        return { kept, removed };
     }
 
     result(transcript, isFinal) {
@@ -194,20 +246,21 @@ class GeminiSttStream extends EventEmitter {
         this.emit('close');
     }
 
-    fail(reason) {
+    fail(reason, replay = [], echo = false) {
         if (this.destroyed) return;
-        const unsentAudio = this.queue;
+        const unsentAudio = [...replay, ...this.queue];
         const words = this.pending;
         this.pending = '';
         this.close();
         if (words) this.result(words, true);
-        this.emit('error', Object.assign(new Error(`Gemini transcription: ${reason}`), { geminiFailure: true, unsentAudio }));
+        this.emit('error', Object.assign(new Error(`Gemini transcription: ${reason}`), { geminiFailure: true, unsentAudio, echo }));
     }
 
     close() {
         this.destroyed = true;
         this.writable = false;
         this.queue = [];
+        this.recent = [];
         Object.values(this.timers).forEach(clearTimeout); // also clears the ping interval
         this.ws.on('error', () => {}); // closing a socket that is still connecting raises an error
         this.ws.close();

@@ -4,7 +4,7 @@
 Object.assign(GTranslateV4Client.prototype, {
 speakTranslation(text, targetLanguage, options = {}) {
     const { recordHistory = true } = options;
-    if (!this.ttsEnabled || !this.speechSynthesis) {
+    if (!this.ttsEnabled || !this.speechSynthesis || this.voicePaused) {
         return;
     }
 
@@ -111,6 +111,30 @@ speakTranslation(text, targetLanguage, options = {}) {
             this.processNextInQueue();
         }
     }
+},
+
+// The server heard the English come back through the microphone: the earbuds are out and the phone is
+// speaking aloud. Keep the text coming, stop the voice until the listener asks for it again.
+pauseVoice() {
+    if (!this.ttsEnabled || this.voicePaused || Date.now() < (this.voicePauseBlockedUntil || 0)) return;
+    this.voicePaused = true;
+    this.socket.emit('voice', false);
+    this.clearSpeech();
+    this.voicePausedBox.hidden = false;
+},
+
+// blockMs: after the listener asked for the voice, do not pause it again straight away.
+resumeVoice(blockMs = 0) {
+    this.voicePaused = false;
+    this.socket.emit('voice', this.ttsEnabled);
+    this.voicePauseBlockedUntil = Date.now() + blockMs;
+    this.voicePausedBox.hidden = true;
+},
+
+clearSpeech() {
+    this.ttsQueue = [];
+    this.isSpeaking = false;
+    if (this.speechSynthesis) this.speechSynthesis.cancel();
 },
 
 buildVoiceCache() {

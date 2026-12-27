@@ -54,7 +54,7 @@ describe('client keeps translating after a dropped connection', () => {
         page.app.sendAudio('b');
         expect(page.sent).to.deep.equal([]);
         page.reconnect();
-        expect(page.sent).to.deep.equal([['start-streaming', page.app.streamingRequest], ['audio-data', 'a'], ['audio-data', 'b']]);
+        expect(page.sent).to.deep.equal([['start-streaming', page.app.streamingRequest], ['voice', false], ['audio-data', 'a'], ['audio-data', 'b']]);
         page.app.sendAudio('c');
         expect(page.sent[page.sent.length - 1]).to.deep.equal(['audio-data', 'c']);
     });

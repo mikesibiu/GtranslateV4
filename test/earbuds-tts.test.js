@@ -54,7 +54,10 @@ function loadPage() {
     window.eval(code + '\n;window.__app = app;');
     const receive = (data) => socketHandlers['translation-result'](data);
     const tapMode = (mode) => window.document.querySelector(`.mode-option[data-mode="${mode}"]`).click();
-    return { window, spoken, errors, receive, tapMode, app: window.__app };
+    const echo = () => socketHandlers['voice-echo']();
+    const box = window.document.getElementById('voicePaused');
+    const tapResume = () => window.document.getElementById('voiceResume').click();
+    return { window, spoken, errors, receive, tapMode, echo, box, tapResume, app: window.__app };
 }
 
 // Wait until the speech queue settles (each fake utterance ends on the next timer tick).
@@ -101,6 +104,37 @@ describe('EarBuds mode speaks translations (client, simulated browser)', () => {
         page.receive({ original: 'x', translated: 'This should only be shown on screen.', isInterim: false });
         await tick();
         expect(page.spoken).to.deep.equal([]);
+    });
+
+    it('stops speaking when the microphone hears the voice, keeps the text, and speaks again on a tap', async () => {
+        const page = loadPage();
+        page.tapMode('earbuds');
+        page.echo(); // after Stop: must not silence the next Start
+        expect(page.box.hidden).to.equal(true);
+        page.app.isRecording = true;
+        page.echo();
+        expect(page.box.hidden).to.equal(false);
+        page.receive({ original: 'a', translated: 'Shown but not spoken aloud.', isInterim: false });
+        await tick();
+        expect(page.spoken).to.deep.equal([]);
+        expect(page.window.document.body.textContent).to.include('Shown but not spoken aloud.');
+        page.tapResume();
+        expect(page.box.hidden).to.equal(true);
+        page.echo(); // the listener just asked for the voice: do not take it away again
+        page.receive({ original: 'b', translated: 'This one is heard again.', isInterim: false });
+        await tick();
+        expect(page.spoken).to.deep.equal(['This one is heard again.']);
+    });
+
+    it('an echo message in Talks mode changes nothing, and EarBuds then speaks', async () => {
+        const page = loadPage();
+        page.app.isRecording = true;
+        page.echo();
+        expect(page.box.hidden).to.equal(true);
+        page.tapMode('earbuds');
+        page.receive({ original: 'a', translated: 'Spoken as usual today.', isInterim: false });
+        await tick();
+        expect(page.spoken).to.deep.equal(['Spoken as usual today.']);
     });
 
     it('interim results are not spoken in EarBuds mode (only finals)', async () => {

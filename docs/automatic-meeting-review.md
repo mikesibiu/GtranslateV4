@@ -38,6 +38,7 @@ or log output.
    - `speech_skipped` — Romanian words the listener **never saw** (`detail` is the words),
      because the translation looked like it was already shown. Always report every one, with
      the rows just before it (usually an earlier short row invented or anticipated the words).
+   - `voice_echo` — the microphone heard the app's own spoken English (earbuds out); the voice was paused.
    - `client_connected` / `client_disconnected` (`detail`: reason and translation count) —
      explains gaps and reconnects.
    - `stt_error` — speech-recognition stream errors (routine stream restarts are not logged).
@@ -107,7 +108,8 @@ curl -s -X POST -H "Authorization: Bearer $REVIEW_TOKEN" -H 'Content-Type: appli
   -d '{"sentences":["…romanian…"]}' https://translate.farace.net/internal/translate-check
 ```
 
-Each result has `withGlossary` and `withoutGlossary`. If the version **without** the glossary
+Each result has `withGlossary`, `withoutGlossary` and `shown` (what the app displays: the glossary
+version with word forms corrected from the plain one, see `glossary-grammar.js`). If the version **without** the glossary
 is right and the one with it is wrong, find the glossary entry responsible
 (`glossaries/ro-en-religious-terms.csv`) and propose — in the email, never in code — the
 fix: usually an **added longer phrase entry** (a longer entry wins over a single word, e.g.

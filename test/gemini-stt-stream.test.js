@@ -82,6 +82,95 @@ describe('Gemini speech stream', () => {
             expect(received.slice(1).map(m => Buffer.from(m.realtimeInput.audio.data, 'base64').length)).to.deep.equal([3200, 6400]);
             expect(stream.log).to.deep.equal([['interim', 'Bună'], ['final', 'Bună ziua.'], ['interim', 'Dragi']]);
         });
+        it('leaves out English and invented text, reports it, and keeps the live words before it', async () => {
+            onMessage = (m, reply) => {
+                if (!m.setup) return;
+                reply({ setupComplete: {} });
+                reply(interim('Isus a spus'));
+                reply(interim('Step 1: Identify the target:* The user'));
+                reply(final("Let's check if $n=1$ works."));
+                reply(interim('works. Dragi frați'));
+                reply(final('Dragi frați, we know that you are here.'));
+            };
+            start(); const foreign = []; stream.on('foreign', r => foreign.push(...r));
+            await wait(80);
+            expect(stream.log).to.deep.equal([['interim', 'Isus a spus'], ['final', 'Isus a spus'], ['interim', 'Dragi frați'], ['final', 'Dragi frați,']]);
+            expect(foreign).to.deep.equal(["Let's check if $n=1$ works.", 'we know that you are here.']);
+        });
+        ['final', 'interim'].forEach(kind => it(`gives back the audio to hear again when Gemini goes on in English (${kind})`, async () => {
+            const words = 'The king has ordered that Daniel eat food';
+            onMessage = (m, reply) => {
+                if (m.setup) reply({ setupComplete: {} });
+                else if (received.length === 3) { reply(final('Primul test.')); reply({ voiceActivity: { type: 'ACTIVITY_START', audioOffset: '3.000s' } }); }
+                else if (received.length === 5) reply(kind === 'final' ? final(words) : interim(words));
+            };
+            start(); const foreign = []; stream.on('foreign', r => foreign.push(...r));
+            await wait(30);
+            const chunks = [1, 1, 1, 1].map((s, i) => tone(300 + i, s)); // seconds 0 to 4
+            for (const c of chunks) { stream.write(c); await wait(20); }
+            await wait(60);
+            expect(stream.log.map(l => l[0])).to.deep.equal(['final', 'error']);
+            const { geminiFailure, unsentAudio } = stream.log[1][1];
+            expect(geminiFailure).to.equal(true);
+            expect(unsentAudio).to.deep.equal([chunks[3]]);
+            expect(foreign).to.deep.equal([words]);
+        }));
+        it('has nothing to hear again when the English is the voice of the app', async () => {
+            onMessage = (m, reply) => { if (m.setup) reply({ setupComplete: {} }); else reply(interim('But who taught Daniel these laws then')); };
+            start(); stream.isEcho = t => t.includes('taught Daniel');
+            stream.write(tone(300, 1)); await wait(80);
+            expect(stream.log.map(l => l[0])).to.deep.equal(['error']);
+            expect(stream.log[0][1]).to.include({ geminiFailure: true, echo: true });
+            expect(stream.log[0][1].unsentAudio).to.deep.equal([]);
+        });
+        it('still delivers Romanian heard just before the echo', async () => {
+            const echoText = 'But who taught Daniel these laws then';
+            onMessage = (m, reply) => {
+                if (!m.setup) return;
+                reply({ setupComplete: {} }); reply(interim('Frații noștri din toată lumea'));
+                reply({ serverContent: { ...final('Frații noștri.').serverContent, ...interim(echoText).serverContent } });
+            };
+            start(); stream.isEcho = t => t.includes('taught Daniel'); await wait(80);
+            expect(stream.log.map(l => l.slice(0, 2)).slice(0, 2)).to.deep.equal([['interim', 'Frații noștri din toată lumea'], ['final', 'Frații noștri.']]);
+            expect(stream.log[2][0]).to.equal('error');
+
+            onMessage = (m, reply) => { if (m.setup) { reply({ setupComplete: {} }); reply(interim('Frații noștri din toată lumea')); reply(interim(echoText)); } };
+            start(); stream.isEcho = t => t.includes('taught Daniel'); await wait(80);
+            expect(stream.log[1]).to.deep.equal(['final', 'Frații noștri din toată lumea']);
+            expect(stream.log[2][0]).to.equal('error');
+        });
+        it('hears the English end of a final again', async () => {
+            onMessage = (m, reply) => {
+                if (m.setup) reply({ setupComplete: {} });
+                else if (received.length === 4) reply(final('Frații noștri and when we look at the example we see'));
+                else if (received.length === 5) {
+                    reply({ voiceActivity: { type: 'ACTIVITY_START', audioOffset: '3.500s' } });
+                    reply(final('And so')); // short and not delivered: changes nothing
+                    reply(interim('that he was always ready to help them'));
+                }
+            };
+            start(); await wait(30);
+            const chunks = [1, 1, 1, 1].map((s, i) => tone(300 + i, s));
+            for (const c of chunks) { stream.write(c); await wait(20); }
+            await wait(60);
+            expect(stream.log.map(l => l[0])).to.deep.equal(['final', 'error']);
+            expect(stream.log[1][1].unsentAudio.length).to.equal(4);
+        });
+        it('keeps at most 20 s of audio for that', async () => {
+            onMessage = (m, reply) => { if (m.setup) reply({ setupComplete: {} }); else if (received.length === 27) reply(interim('They were captives and could not do that')); };
+            start(); await wait(30);
+            for (let i = 0; i < 26; i++) stream.write(tone(300, 1));
+            await wait(250);
+            expect(stream.log[0][0]).to.equal('error');
+            expect(stream.log[0][1].unsentAudio.length).to.be.within(20, 21);
+        });
+        it('does not filter other source languages', async () => {
+            onMessage = (m, reply) => { if (m.setup) { reply({ setupComplete: {} }); reply(final('We know that you are here.')); } };
+            stream = new GeminiSttStream({ apiKey: 'test', languageCode: 'en-US', url: `ws://localhost:${wss.address().port}`, timing });
+            const got = []; stream.on('data', d => got.push(d.results[0].alternatives[0].transcript));
+            await wait(80);
+            expect(got).to.deep.equal(['We know that you are here.']);
+        });
         it('end() waits for the last final, then ends once', async () => {
             onMessage = (m, reply) => {
                 if (m.setup) { reply({ setupComplete: {} }); reply(interim('ultimele')); }
