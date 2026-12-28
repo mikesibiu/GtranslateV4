@@ -58,7 +58,8 @@ Module._load = function (request, ...rest) {
     }
     if (request === '@google-cloud/translate') {
         return { v3: { TranslationServiceClient: class {
-            async translateText({ contents }) {
+            async translateText({ contents, glossaryConfig }) {
+                report({ ev: 'translate', glossary: glossaryConfig?.glossary.split('/').pop() || null });
                 await new Promise(r => setTimeout(r, 150));
                 const translations = contents.map(text => ({ translatedText: (script || []).find(s => s[1] === text)?.[3] || text }));
                 return [{ translations, glossaryTranslations: translations }];
