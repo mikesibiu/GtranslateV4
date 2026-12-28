@@ -21,7 +21,7 @@ const billingDb = require('./billing-db');
 const { loadExtraWindows, isInCaptureWindow } = require('./capture-windows');
 const TranslationRulesEngine = require('./translation-rules-engine');
 const StreamPauseDetector = require('./stream-pause-detector');
-const { normalizeSourceForMT, applyTermMappings, verifyReligiousTerms, preserveSourceNumbers, preserveDates, extractByWordLCP, extractByAlignmentFallback, cleanEnglishOutput } = require('./translation-post-processor');
+const { normalizeSourceForMT, repairEnglish, applyTermMappings, verifyReligiousTerms, preserveSourceNumbers, preserveDates, extractByWordLCP, extractByAlignmentFallback, cleanEnglishOutput } = require('./translation-post-processor');
 const session = require('express-session');
 
 // ===== CONFIGURATION =====
@@ -64,7 +64,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v258';
+const APP_VERSION = 'v260';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -1690,7 +1690,7 @@ io.on('connection', (socket) => {
             const spokenLang = currentLanguage.split('-')[0];
             const mtSource = spokenLang === 'ro' ? normalizeSourceForMT(fullText.trim())
                 : spokenLang === 'fr' ? repairFrench(fullText.trim())
-                    : fullText.trim().replace(/\bGil+iad\b/g, 'Gilead'); // as speech recognition writes it
+                    : repairEnglish(fullText.trim());
             const translatedFull = await Promise.race([
                 translateWithRetry(mtSource, targetLanguage, currentLanguage, clientId,
                     audience.greetingFor(mtSource, currentLanguage, targetLanguage)),
