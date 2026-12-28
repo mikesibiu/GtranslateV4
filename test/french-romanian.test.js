@@ -23,12 +23,22 @@ describe('French to Romanian', () => {
             ['le Collège central', 'Colegiul Central', 'Corpul de Guvernare'],
             ['Satan le Diable', 'Satana diavolul', 'Satan Diavolul'],
             ['Jésus Christ', 'Iisus Hristos', 'Isus Cristos'],
+            ['Que ton Royaume vienne', 'Vie Împărăția ta.', 'Vie Regatul tău.'],
+            ['le Royaume va apporter la paix', 'Împărăția va aduce pace', 'Regatul va aduce pace'],
+            ['à la prochaine assemblée de circonscription', 'la adunarea electorală', 'la congresul de circumscripție'],
+            ["les assistants", 'însoțitorii', 'slujitorii auxiliari'],
             ["L'ASSEMBLÉE", 'ADUNAREA', 'CONGREGAȚIA'],
         ].forEach(([source, from, to]) => it(`${from} → ${to}`, () => expect(verifyReligiousTerms(from, source, 'ro', 'fr')).to.equal(to)));
     });
 
     describe('leaves other words alone', () => {
         [
+            ...['adunarea de circumscripție a fost minunată', 'adunarea noastră de circumscripție', 'următoarea adunare de circumscripție', 'adunarea de circumscripție trecută', 'adunarea locală']
+                .map(text => ["l'assemblée de circonscription", text]),
+            ["l'assemblée régionale", 'următoarea adunare regională'],
+            ...['binecuvântările împărăției sale', 'Împărăția mesianică', 'Împărăția aceasta', 'Împărăția ta este veșnică', 'împărăția sa cerească', 'Împărăția lui Dumnezeu este reală']
+                .map(text => ['le Royaume', text]),
+            ['les anciens élèves de Galaad', 'absolvenții Școlii'],
             ['prendre rendez-vous avant la réunion', 'o întâlnire'],
             ['la réunion avec le directeur', 'întâlnirea cu directorul'],
             ['un assistant social', 'un asistent social'],
@@ -48,9 +58,10 @@ describe('French to Romanian', () => {
             ['rendre un culte à jeunes', 'rendre un culte à Jéhovah'],
             ['Dans hébreu chapitre 11', 'Dans Hébreux chapitre 11'],
             ['mets Jésus a dit', 'Mais Jésus a dit'],
+            ['Mets Jésus-Christ a donné sa vie', 'Mais Jésus-Christ a donné sa vie'],
             ['Les 144000 régneront', 'Les 144 000 régneront'],
         ].forEach(([heard, said]) => it(heard, () => expect(repairFrench(heard)).to.equal(said)));
-        ['un géant de deux mètres', 'David et le géant', 'la géographie va bien', 'il parle hébreu', "en l'an 2000", '1000 personnes', '1.144000', 'tu mets la table']
+        ['un géant de deux mètres', 'David et le géant', 'la géographie va bien', 'il parle hébreu', "en l'an 2000", '1000 personnes', '1.144000', 'tu mets la table', 'Mets Jéhovah à la première place.']
             .forEach(text => it(`leaves "${text}"`, () => expect(repairFrench(text)).to.equal(text)));
     });
 
