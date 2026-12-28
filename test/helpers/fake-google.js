@@ -61,7 +61,11 @@ Module._load = function (request, ...rest) {
             async translateText({ contents, glossaryConfig }) {
                 report({ ev: 'translate', glossary: glossaryConfig?.glossary.split('/').pop() || null });
                 await new Promise(r => setTimeout(r, 150));
-                const translations = contents.map(text => ({ translatedText: (script || []).find(s => s[1] === text)?.[3] || text }));
+                const translations = contents.map((content) => {
+                    const text = content.replace(/^Dear brothers and sisters,\n/, '');
+                    const greeting = text === content || scenario === 'greeting-lost' ? '' : 'Dragi frați și surori,\n';
+                    return { translatedText: greeting + ((script || []).find(s => s[1] === text)?.[3] || text) };
+                });
                 return [{ translations, glossaryTranslations: translations }];
             }
         } } };

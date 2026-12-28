@@ -15,6 +15,7 @@ const winston = require('winston');
 const path = require('path');
 const fs = require('fs');
 const { useGrammaticalForms } = require('./glossary-grammar');
+const { Audience, withoutGreeting } = require('./audience');
 const billingDb = require('./billing-db');
 const { loadExtraWindows, isInCaptureWindow } = require('./capture-windows');
 const TranslationRulesEngine = require('./translation-rules-engine');
@@ -64,7 +65,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v255';
+const APP_VERSION = 'v257';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -714,7 +715,7 @@ app.post('/internal/translate-check', (req, res, next) => {
  * Uses Translation API v3 with glossary support for improved accuracy
  * Handles transient failures (503, 429, network errors) and glossary fallback
  */
-async function translateWithRetry(text, targetLang, sourceLanguage, clientId, maxRetries = 3) {
+async function translateWithRetry(text, targetLang, sourceLanguage, clientId, greeting = null, maxRetries = 3) {
     if (!parent) {
         logger.error('Translation failed - no project ID configured', { clientId });
         throw new Error('Translation service not properly configured');
@@ -737,7 +738,7 @@ async function translateWithRetry(text, targetLang, sourceLanguage, clientId, ma
             // Build translation request
             const request = {
                 parent: parent,
-                contents: [text],
+                contents: [greeting ? greeting.text + text : text],
                 mimeType: 'text/plain',
                 sourceLanguageCode: sourceLangCode,
                 targetLanguageCode: targetLang,
@@ -767,7 +768,12 @@ async function translateWithRetry(text, targetLang, sourceLanguage, clientId, ma
                 ? (targetLang.split('-')[0] === 'en' ? useGrammaticalForms(withGlossary, response.translations?.[0]?.translatedText) : withGlossary)
                 : response.translations[0].translatedText;
 
-            return translation;
+            if (!greeting) return translation;
+            const withoutIt = withoutGreeting(translation, greeting, text);
+            if (withoutIt !== null) return withoutIt;
+            logger.warn('Greeting not found in the translation, translating without it', { clientId });
+            greeting = null; // never show it
+            attempt--;
         } catch (error) {
             const errorCode = error.code ? String(error.code) : '';
             const errorMessage = error.message || '';
@@ -929,6 +935,7 @@ io.on('connection', (socket) => {
     let streamStartedAt = 0; // When the current recognition stream was opened
     let pauseDetector = new StreamPauseDetector(); // Finds a pause to switch streams in
     let translationRules = null; // Centralized translation rules engine
+    let audience = new Audience();
     let currentMode = 'talks'; // Persist selected mode across restarts
     let geminiFallbackAt = 0;
     let lastEchoRestart = 0;
@@ -1700,9 +1707,10 @@ io.on('connection', (socket) => {
             // Romanian-only source repairs for the MT call; post-processing still gates on fullText.
             const mtSource = currentLanguage.split('-')[0] === 'ro'
                 ? normalizeSourceForMT(fullText.trim())
-                : fullText.trim();
+                : fullText.trim().replace(/\bGil+iad\b/g, 'Gilead'); // as speech recognition writes it
             const translatedFull = await Promise.race([
-                translateWithRetry(mtSource, targetLanguage, currentLanguage, clientId),
+                translateWithRetry(mtSource, targetLanguage, currentLanguage, clientId,
+                    audience.greetingFor(mtSource, currentLanguage, targetLanguage)),
                 new Promise((_, reject) =>
                     setTimeout(() => reject(new Error(`Translation timeout after ${TRANSLATION_TIMEOUT_MS}ms`)), TRANSLATION_TIMEOUT_MS)
                 )
@@ -2406,6 +2414,7 @@ io.on('connection', (socket) => {
 
         // Initialize translation rules engine for this session
         translationRules = new TranslationRulesEngine(selectedMode, logger);
+        audience = new Audience();
         const modeConfig = translationRules.getConfig();
 
         logger.info('🎯 Translation rules engine initialized', {
