@@ -20,13 +20,14 @@ describe('planned handover between recognition streams', function () {
     this.timeout(20000);
     let server, socket, events, shown, output;
 
-    async function start(scenario, limitMs = 1000, script = null, [sourceLanguage, targetLang] = ['ro-RO', 'en']) {
+    async function start(scenario, limitMs = 1000, script = null, [sourceLanguage, targetLang] = ['ro-RO', 'en'], sent = null, translation = null) {
         const port = await new Promise((resolve) => { // a port that is free right now
             const probe = net.createServer().listen(0, () => {
                 const free = probe.address().port;
                 probe.close(() => resolve(free));
             });
         });
+        if (sent) script.push([1e6, sent, true, translation]); // what Google should be sent, never heard
         events = [];
         shown = [];
         const env = {
@@ -100,6 +101,15 @@ describe('planned handover between recognition streams', function () {
             expect(shown).to.deep.equal(['Vă amintiți când ați ajuns?']);
         });
     }
+
+    it('French to Romanian: group address, terms, repaired hearing, and numbers as Google converts them', async () => {
+        await start('script', 60000, [[0, "avec l'aide de géant les 144000 anciens vous aident au verset 4 de Révélation 21", true],
+        ], ['fr-FR', 'ro'], "avec l'aide de Jéhovah les 144 000 anciens vous aident au verset 4 de Révélation 21",
+        'cu ajutorul lui Iehova cei 144.000 de absolvenți vă ajută în Apocalipsa 21, versetul 4');
+        await speak(900);
+        expect(events.filter(e => e.ev === 'translate').map(e => e.glossary)).to.deep.equal([null]);
+        expect(shown).to.deep.equal(['cu ajutorul lui Iehova cei 144.000 de bătrâni vă ajută în Revelația 21, versetul 4']);
+    });
 
     it('shows a new sentence that differs from the last one by a word', async () => {
         await start('script', 60000, [

@@ -1380,12 +1380,14 @@ function applyTermMappings(text, sourceText = '') {
     return result;
 }
 
+const { NO_PREDICATE, compileTerms, replaceTerms } = require('./term-replacement');
+const { FRENCH_TERMS } = require('./french-romanian');
+
 // English word in the source → Romanian word to replace → the word Jehovah's Witnesses' Romanian publications use.
 // The new word takes over the case and article, so the grammar Google chose stays right. Where the gender
 // changes too, the word is left alone before a predicate that agrees with it ("adunarea … a fost minunată").
-const NO_PREDICATE = '(?!,?\\s+(?:care\\s+)?(?:nu\\s+)?(?:este|e|era|va fi|a fost|fusese)\\s+(?:\\p{L}+\\s+)?\\p{L}*(?:ă|oare)(?!\\p{L}))';
 const GILEAD_SCHOOL = { universitatea: 'Școala', universității: 'Școlii', universitate: 'Școală', liceului: 'Școlii' };
-const ROMANIAN_TERMS = [
+const ROMANIAN_TERMS = compileTerms([
     [/\bjehovah\b/i, 'jehova|iehvoa|ievhova', () => 'Iehova'],
     [/\bjesus\b/i, 'iisus', () => 'Isus'],
     [/\bchrist\b/i, 'hristos|christos', () => 'Cristos'],
@@ -1403,15 +1405,13 @@ const ROMANIAN_TERMS = [
     [/\bregional convention\b/i, `convenți(a|ei) regional(?:ă|e)${NO_PREDICATE}`, (m, end) => `congres${end === 'a' ? 'ul' : 'ului'} regional`],
     [/\bsong\b/i, 'cântecul(?= (?:numărul |nr\\. ?)?\\d+(?!\\d|\\s+(?:este|e|era|va fi|a fost)(?!\\p{L})))', () => 'cântarea'],
     [/\bgili?l?[ei]ad\b/i, 'gil[ei]ad(?:-?(ul|ului))?', (m, end = '') => `Galaad${end}`],
-    [/\bgili?l?[ei]ad\b/i, '(universitatea|universității|universitate|liceului) galaad', (m, school) => `${GILEAD_SCHOOL[school.toLowerCase()]} Galaad`, /\b(?:university|high school)\b/i],
+    [/\bgili?l?[ei]ad\b/i, '(universitatea|universității|universitate|liceului) galaad', (m, school) => `${GILEAD_SCHOOL[school]} Galaad`, /\b(?:university|high school)\b/i],
     [/\bassignments?\b/i, 'misiun(e|ea|ii|i|ile|ilor)', (m, end) => `repartiți${{ e: 'e', ea: 'a', ii: 'ei', i: 'i', ile: 'ile', ilor: 'ilor' }[end]}`, /\bmissions?\b/i],
     // "Lucrarea" is feminine: only where nothing around the word has to agree with it.
     [/\bministry\b/i, '(în|din) minister(?:ul)?(?: de teren)?(?=\\s*(?:[.,;:!?]|$)|\\s+(?:și|sau|când|dacă|pentru|cu)(?!\\p{L}))', (m, where) => `${where} lucrarea de predicare`],
     [/\bfield ministry\b/i, 'ministerului de teren', () => 'lucrării de predicare'],
     [/\blife and ministry (?:meeting|workbook)\b/i, 'viața și (?:predicarea|slujirea|slujba|lucrarea)', () => 'Viața creștină și predicarea'],
-].map(([source, words, replace, unless]) => ({
-    source, unless, replace, words: new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'giu'),
-}));
+]);
 
 /**
  * Use the terms of Jehovah's Witnesses' Romanian publications in a translation into Romanian.
@@ -1420,22 +1420,14 @@ const ROMANIAN_TERMS = [
  * and enforced forms the publications do not use (Hristos, Satana).
  *
  * @param {string} translated - Translation output
- * @param {string} sourceText - Original source: a term is only touched when its English word was said
+ * @param {string} sourceText - Original source: a term is only touched when its word in that language was said
  * @param {string} targetLang - Target language code (only changes 'ro')
+ * @param {string} sourceLang - Source language code: French has its own rules
  * @returns {string} Corrected translation
  */
-function verifyReligiousTerms(translated, sourceText, targetLang) {
+function verifyReligiousTerms(translated, sourceText, targetLang, sourceLang = 'en') {
     if (targetLang !== 'ro') return translated;
-    let result = translated;
-    for (const { source, unless, words, replace } of ROMANIAN_TERMS) {
-        if (!source.test(sourceText) || (unless && unless.test(sourceText))) continue;
-        result = result.replace(words, (match, ...groups) => {
-            const term = replace(match, ...groups.filter(g => typeof g !== 'number').slice(0, -1));
-            const isCapital = match[0] !== match[0].toLowerCase() && !term.startsWith('lui ');
-            return isCapital ? term[0].toUpperCase() + term.slice(1) : term;
-        });
-    }
-    return result;
+    return replaceTerms(sourceLang === 'fr' ? FRENCH_TERMS : ROMANIAN_TERMS, translated, sourceText);
 }
 
 /**

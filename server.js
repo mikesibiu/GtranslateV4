@@ -16,6 +16,7 @@ const path = require('path');
 const fs = require('fs');
 const { useGrammaticalForms } = require('./glossary-grammar');
 const { Audience, withoutGreeting } = require('./audience');
+const { repairFrench } = require('./french-romanian');
 const billingDb = require('./billing-db');
 const { loadExtraWindows, isInCaptureWindow } = require('./capture-windows');
 const TranslationRulesEngine = require('./translation-rules-engine');
@@ -63,7 +64,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v256';
+const APP_VERSION = 'v258';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -1685,10 +1686,11 @@ io.on('connection', (socket) => {
         try {
             // ── Step 1: Translate the FULL current transcript for maximum context ──
             // Race against a timeout to prevent hangs if Google Translate API stalls
-            // Romanian-only source repairs for the MT call; post-processing still gates on fullText.
-            const mtSource = currentLanguage.split('-')[0] === 'ro'
-                ? normalizeSourceForMT(fullText.trim())
-                : fullText.trim().replace(/\bGil+iad\b/g, 'Gilead'); // as speech recognition writes it
+            // Source repairs for the MT call, by language; post-processing still gates on fullText.
+            const spokenLang = currentLanguage.split('-')[0];
+            const mtSource = spokenLang === 'ro' ? normalizeSourceForMT(fullText.trim())
+                : spokenLang === 'fr' ? repairFrench(fullText.trim())
+                    : fullText.trim().replace(/\bGil+iad\b/g, 'Gilead'); // as speech recognition writes it
             const translatedFull = await Promise.race([
                 translateWithRetry(mtSource, targetLanguage, currentLanguage, clientId,
                     audience.greetingFor(mtSource, currentLanguage, targetLanguage)),
@@ -1802,16 +1804,16 @@ io.on('connection', (socket) => {
             // Language-aware: applyTermMappings and source-aware fixes assume
             // Romanian source. Only apply them for ro→* translations.
             // verifyReligiousTerms has its own internal guard (targetLang === 'ro').
-            // preserveSourceNumbers does not run for English speech: other languages write its numbers
-            // differently (144,000 → 144.000, 3.5 → 3,5, 7:30 p.m. → 19:30) and Google converts them.
+            // preserveSourceNumbers runs for Romanian speech only: Google converts how other languages write numbers
+            // (144,000 or 144 000 → 144.000) and their order ("au verset 4 de Révélation 21" → "Revelația 21, versetul 4").
             const sourceLangBase = currentLanguage.split('-')[0];
             if (sourceLangBase === 'ro') {
                 emitted = applyTermMappings(emitted, fullText);
             }
-            emitted = verifyReligiousTerms(emitted, fullText, targetLanguage);
+            emitted = verifyReligiousTerms(emitted, sourceLangBase === 'fr' ? repairFrench(fullText) : fullText, targetLanguage, sourceLangBase);
             // Compare with the repaired source, which is what MT saw; the raw one would undo number repairs.
-            if (sourceLangBase !== 'en') {
-                emitted = preserveSourceNumbers(sourceLangBase === 'ro' ? normalizeSourceForMT(newText) : newText, emitted);
+            if (sourceLangBase === 'ro') {
+                emitted = preserveSourceNumbers(normalizeSourceForMT(newText), emitted);
             }
             emitted = preserveDates(newText, emitted);
             if (targetLanguage.split('-')[0] === 'en') {
