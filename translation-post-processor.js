@@ -1383,6 +1383,13 @@ function applyTermMappings(text, sourceText = '') {
 const { NO_PREDICATE, compileTerms, replaceTerms } = require('./term-replacement');
 const { FRENCH_TERMS } = require('./french-romanian');
 
+/** English put right before translation. Google took "Jehovah was mad" for insane ("nebun"). Not for Jesus: some did call him insane (John 10:20). */
+function repairEnglish(text) {
+    return text
+        .replace(/\bGil+iad\b/g, 'Gilead') // as speech recognition writes it
+        .replace(/\b(Jehovah|God)((?: is| was| got| gets| became| must have been| would be)(?: so| very| really)?) mad\b(?! about)/g, '$1$2 angry');
+}
+
 // English word in the source → Romanian word to replace → the word Jehovah's Witnesses' Romanian publications use.
 // The new word takes over the case and article, so the grammar Google chose stays right. Where the gender
 // changes too, the word is left alone before a predicate that agrees with it ("adunarea … a fost minunată").
@@ -2124,6 +2131,7 @@ module.exports = {
     cleanEnglishOutput,
     applyTermMappings,
     verifyReligiousTerms,
+    repairEnglish,
     preserveSourceNumbers,
     preserveDates,
     extractByWordLCP,
