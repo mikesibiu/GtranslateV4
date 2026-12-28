@@ -14,6 +14,7 @@ const {
     extractByWordLCP,
     applyTermMappings,
     verifyReligiousTerms,
+    repairEnglish,
     preserveSourceNumbers,
     preserveDates,
 } = require('../translation-post-processor');
@@ -2579,6 +2580,19 @@ describe('applyTermMappings', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// repairEnglish
+// ---------------------------------------------------------------------------
+describe('repairEnglish', () => {
+    [
+        ['the Giliad class', 'the Gilead class'],
+        ['How Moses knew Jehovah was mad.', 'How Moses knew Jehovah was angry.'],
+        ['God got really mad at them', 'God got really angry at them'],
+    ].forEach(([heard, sent]) => it(heard, () => expect(repairEnglish(heard)).to.equal(sent)));
+    ['David pretended to be mad.', 'They said Jesus was made perfect', 'Moses made Jehovah mad', 'She got mad.', 'God made everything']
+        .forEach(text => it(`leaves "${text}"`, () => expect(repairEnglish(text)).to.equal(text)));
+});
+
+// ---------------------------------------------------------------------------
 // verifyReligiousTerms
 // ─────────────────────────────────────────────────────────────────────────────
 describe('verifyReligiousTerms', () => {
