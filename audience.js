@@ -1,11 +1,17 @@
 /**
  * Romanian has one "you" for a person (tu) and one for a group (voi); English does not say which. Google
- * mixed them within one talk (2026-12-28: 24 of 40 lines said "tu" to a whole class). A greeting in front
+ * mixed them within one talk (2026-12-28: 24 of 40 lines said "tu" to a whole class), also for French "vous". A greeting in front
  * of the text settles it, and is taken off the translation again. Not in prayer: God is addressed as "Tu".
  */
+const TRANSLATED = /^[^\n,.]{0,20}?fra[țt]i(?:lor)? [șs]i surori(?:lor)?[,!:.;]?\s*/i;
 const GREETINGS = {
-    'en-ro': { text: 'Dear brothers and sisters,\n', translated: /^[^\n,.]{0,20}?fra[țt]i(?:lor)? [șs]i surori(?:lor)?[,!:.;]?\s*/i },
+    'en-ro': { text: 'Dear brothers and sisters,\n', translated: TRANSLATED },
+    'fr-ro': { text: 'Chers frères et sœurs,\n', translated: TRANSLATED },
 };
+// French says which "you" it is, and prays with "tu": the greeting is for "vous" alone.
+const VOUS = /(?<!\p{L})(?:vous|votre|vos|vôtres?)(?!\p{L})/iu;
+const TU = /(?<!\p{L})(?:tu|te|toi|ton|ta|tes|tiens?|tiennes?|t['’]\p{L}+)(?!\p{L})/iu;
+const ALREADY_GREETS_FR = /^\W*(?:(?:mes )?(?:très )?chers? )?(?:frères et (?:sœurs|soeurs)(?!\p{L})|(?:frères|amis),)/iu;
 const ALREADY_GREETS = /^\W*(?:my )?(?:dear )?(?:brothers and sisters\b|(?:brothers|friends|sisters),)/i;
 
 // All of these are tested against one sentence, from its first word.
@@ -43,6 +49,7 @@ class Audience {
     greetingFor(text, sourceLang, targetLang) {
         const greeting = GREETINGS[`${sourceLang.split('-')[0]}-${targetLang.split('-')[0]}`];
         if (!greeting) return null;
+        if (sourceLang.startsWith('fr')) return VOUS.test(text) && !TU.test(text) && !ALREADY_GREETS_FR.test(text) ? greeting : null;
 
         if (this.utterance.start === null || !text.startsWith(this.utterance.start)) {
             this.utterance = { start: text.slice(0, 20), inPrayer: this.now() - this.prayedAt < PRAYER_PAUSE_MS };
