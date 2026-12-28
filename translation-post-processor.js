@@ -1384,6 +1384,7 @@ function applyTermMappings(text, sourceText = '') {
 // The new word takes over the case and article, so the grammar Google chose stays right. Where the gender
 // changes too, the word is left alone before a predicate that agrees with it ("adunarea … a fost minunată").
 const NO_PREDICATE = '(?!,?\\s+(?:care\\s+)?(?:nu\\s+)?(?:este|e|era|va fi|a fost|fusese)\\s+(?:\\p{L}+\\s+)?\\p{L}*(?:ă|oare)(?!\\p{L}))';
+const GILEAD_SCHOOL = { universitatea: 'Școala', universității: 'Școlii', universitate: 'Școală', liceului: 'Școlii' };
 const ROMANIAN_TERMS = [
     [/\bjehovah\b/i, 'jehova|iehvoa|ievhova', () => 'Iehova'],
     [/\bjesus\b/i, 'iisus', () => 'Isus'],
@@ -1401,6 +1402,12 @@ const ROMANIAN_TERMS = [
     [/\bcircuit assembly\b/i, `adun(area|ării) de circumscripție${NO_PREDICATE}`, (m, end) => `congres${end === 'area' ? 'ul' : 'ului'} de circumscripție`],
     [/\bregional convention\b/i, `convenți(a|ei) regional(?:ă|e)${NO_PREDICATE}`, (m, end) => `congres${end === 'a' ? 'ul' : 'ului'} regional`],
     [/\bsong\b/i, 'cântecul(?= (?:numărul |nr\\. ?)?\\d+(?!\\d|\\s+(?:este|e|era|va fi|a fost)(?!\\p{L})))', () => 'cântarea'],
+    [/\bgili?l?[ei]ad\b/i, 'gil[ei]ad(?:-?(ul|ului))?', (m, end = '') => `Galaad${end}`],
+    [/\bgili?l?[ei]ad\b/i, '(universitatea|universității|universitate|liceului) galaad', (m, school) => `${GILEAD_SCHOOL[school.toLowerCase()]} Galaad`, /\b(?:university|high school)\b/i],
+    [/\bassignments?\b/i, 'misiun(e|ea|ii|i|ile|ilor)', (m, end) => `repartiți${{ e: 'e', ea: 'a', ii: 'ei', i: 'i', ile: 'ile', ilor: 'ilor' }[end]}`, /\bmissions?\b/i],
+    // "Lucrarea" is feminine: only where nothing around the word has to agree with it.
+    [/\bministry\b/i, '(în|din) minister(?:ul)?(?: de teren)?(?=\\s*(?:[.,;:!?]|$)|\\s+(?:și|sau|când|dacă|pentru|cu)(?!\\p{L}))', (m, where) => `${where} lucrarea de predicare`],
+    [/\bfield ministry\b/i, 'ministerului de teren', () => 'lucrării de predicare'],
     [/\blife and ministry (?:meeting|workbook)\b/i, 'viața și (?:predicarea|slujirea|slujba|lucrarea)', () => 'Viața creștină și predicarea'],
 ].map(([source, words, replace, unless]) => ({
     source, unless, replace, words: new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'giu'),

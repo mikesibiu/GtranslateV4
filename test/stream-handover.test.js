@@ -92,6 +92,15 @@ describe('planned handover between recognition streams', function () {
         });
     }
 
+    for (const [scenario, requests] of [['script', 1], ['greeting-lost', 2]]) {
+        it(`addresses a group in Romanian and never shows the added greeting (${scenario})`, async () => {
+            await start(scenario, 60000, [[0, 'Do you remember when you arrived?', true, 'Vă amintiți când ați ajuns?']], ['en-US', 'ro']);
+            await speak(900);
+            expect(events.filter(e => e.ev === 'translate')).to.have.length(requests);
+            expect(shown).to.deep.equal(['Vă amintiți când ați ajuns?']);
+        });
+    }
+
     it('shows a new sentence that differs from the last one by a word', async () => {
         await start('script', 60000, [
             [0, 'Și cuvântul era cu Dumnezeu.', true, 'And the word was with God.'],
