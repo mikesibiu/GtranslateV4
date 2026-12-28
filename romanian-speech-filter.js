@@ -127,4 +127,16 @@ class EchoDetector {
 /** Maths, code or notes that nobody said, as opposed to speech in another language. */
 const isInvented = (text) => SYMBOLS.test(text);
 
-module.exports = { filterRomanian, isInvented, EchoDetector };
+/**
+ * Other languages: Gemini sometimes adds notes of its own ('Draft 1:* "…" (A bit repetitive)'). Nobody speaks
+ * an asterisk, so from the sentence that has one on, it is not speech. "$" stays: "$5" is how speech is written.
+ */
+const NOTE_MARK = /[*\\`{}<>_|=^~]|\/\//;
+function withoutNotes(text) {
+    const mark = text.search(NOTE_MARK);
+    if (mark < 0) return { text, removed: [] };
+    const start = Math.max(...['. ', '? ', '! ', '… '].map(end => text.lastIndexOf(end, mark - 1) + 1), 0);
+    return { text: text.slice(0, start).trim(), removed: [text.slice(start).trim()] };
+}
+
+module.exports = { filterRomanian, withoutNotes, isInvented, EchoDetector };

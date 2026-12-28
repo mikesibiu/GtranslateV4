@@ -14,7 +14,7 @@
  */
 const { EventEmitter } = require('events');
 const WebSocket = require('ws');
-const { filterRomanian, isInvented } = require('./romanian-speech-filter');
+const { filterRomanian, withoutNotes, isInvented } = require('./romanian-speech-filter');
 
 const GEMINI_STT_MODEL = 'gemini-transcribe-live-1';
 const GEMINI_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
@@ -217,7 +217,12 @@ class GeminiSttStream extends EventEmitter {
 
     /** The part of the text that can be this speaker; what is taken out of a final is reported. */
     speech(text, isFinal = false) {
-        if (!text || !this.romanianOnly) return { kept: text, removed: [] };
+        if (!text) return { kept: text, removed: [] };
+        if (!this.romanianOnly) {
+            const { text: kept, removed } = withoutNotes(text);
+            if (removed.length && isFinal) this.emit('foreign', removed);
+            return { kept, removed: [] };
+        }
         const { text: kept, removed } = filterRomanian(text);
         const changedLanguage = !kept && !this.ending && !removed.some(isInvented) // invented text passes by itself
             && wordCount(removed) >= (isFinal ? FOREIGN_WORDS.final : FOREIGN_WORDS.interim);

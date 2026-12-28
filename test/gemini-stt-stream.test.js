@@ -171,6 +171,21 @@ describe('Gemini speech stream', () => {
             await wait(80);
             expect(got).to.deep.equal(['We know that you are here.']);
         });
+        it('leaves out notes Gemini adds to English and keeps the live words before them', async () => {
+            onMessage = (m, reply) => {
+                if (!m.setup) return;
+                reply({ setupComplete: {} });
+                reply(final('It cost $5. Draft 1:* "A made-up line." (A bit repetitive).'));
+                reply(interim("Let's think back")); reply(final('Draft 2:* "Another one."'));
+            };
+            stream = new GeminiSttStream({ apiKey: 'test', languageCode: 'en-US', url: `ws://localhost:${wss.address().port}`, timing });
+            const got = [], foreign = [];
+            stream.on('data', d => got.push(d.results[0].alternatives[0].transcript)); stream.on('foreign', r => foreign.push(...r)); stream.on('error', () => {});
+            await wait(80);
+            expect(got).to.deep.equal(['It cost $5.', "Let's think back", "Let's think back"]);
+            expect(foreign).to.have.length(2);
+        });
+
         it('end() waits for the last final, then ends once', async () => {
             onMessage = (m, reply) => {
                 if (m.setup) { reply({ setupComplete: {} }); reply(interim('ultimele')); }
