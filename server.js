@@ -62,7 +62,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v252';
+const APP_VERSION = 'v253';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -754,8 +754,9 @@ async function translateWithRetry(text, targetLang, sourceLanguage, clientId, ma
             const [response] = await translateClient.translateText(request);
 
             // When a glossary was applied, prefer glossary_translations (glossary-aware result)
-            const translation = (activeGlossaryPath && response.glossaryTranslations?.length)
-                ? useGrammaticalForms(response.glossaryTranslations[0].translatedText, response.translations?.[0]?.translatedText)
+            const withGlossary = activeGlossaryPath && response.glossaryTranslations?.[0]?.translatedText;
+            const translation = withGlossary // useGrammaticalForms knows English endings only
+                ? (targetLang.split('-')[0] === 'en' ? useGrammaticalForms(withGlossary, response.translations?.[0]?.translatedText) : withGlossary)
                 : response.translations[0].translatedText;
 
             return translation;
@@ -1795,14 +1796,17 @@ io.on('connection', (socket) => {
             // Language-aware: applyTermMappings and source-aware fixes assume
             // Romanian source. Only apply them for ro→* translations.
             // verifyReligiousTerms has its own internal guard (targetLang === 'ro').
-            // preserveSourceNumbers and preserveDates are language-agnostic.
+            // preserveSourceNumbers does not run for English speech: other languages write its numbers
+            // differently (144,000 → 144.000, 3.5 → 3,5, 7:30 p.m. → 19:30) and Google converts them.
             const sourceLangBase = currentLanguage.split('-')[0];
             if (sourceLangBase === 'ro') {
                 emitted = applyTermMappings(emitted, fullText);
             }
             emitted = verifyReligiousTerms(emitted, fullText, targetLanguage);
             // Compare with the repaired source, which is what MT saw; the raw one would undo number repairs.
-            emitted = preserveSourceNumbers(sourceLangBase === 'ro' ? normalizeSourceForMT(newText) : newText, emitted);
+            if (sourceLangBase !== 'en') {
+                emitted = preserveSourceNumbers(sourceLangBase === 'ro' ? normalizeSourceForMT(newText) : newText, emitted);
+            }
             emitted = preserveDates(newText, emitted);
             if (targetLanguage.split('-')[0] === 'en') {
                 emitted = cleanEnglishOutput(emitted, sourceLangBase === 'ro');
