@@ -3695,6 +3695,17 @@ describe('v245: "cu înțelepciune" is "wisely"', () => {
     });
 });
 
+describe('v246: "de partea închinării" heard as "departe de închinări"', () => {
+    const { normalizeSourceForMT } = require('../translation-post-processor');
+    it('restores the meaning', () => {
+        expect(normalizeSourceForMT('să rămână departe de închinări curate')).to.equal('să rămână de partea închinării curate');
+        expect(normalizeSourceForMT('să fim departe de închinării adevărate')).to.equal('să fim de partea închinării adevărate');
+    });
+    it('leaves the grammatical "departe de închinarea curată" alone', () => {
+        expect(normalizeSourceForMT('au ajuns departe de închinarea curată')).to.equal('au ajuns departe de închinarea curată');
+    });
+});
+
 describe('v248: 2026-12-27 automatic review', () => {
     const { normalizeSourceForMT, cleanEnglishOutput } = require('../translation-post-processor');
     [

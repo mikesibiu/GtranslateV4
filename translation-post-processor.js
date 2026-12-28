@@ -2034,6 +2034,7 @@ const RO_STT_REPAIRS_2026_12_27 = [
     ['<de (?:mers|mezi) și pești>', 'gi', 'de mezi și perși'],                  // "conquered by walking and fishing"
     ['<(?:preotul|preoții) (?:maricheni|magicieni)>', 'gi', 'preoții magicieni'],
     ['<partea întinării (curate|adevărate)>', 'gi', 'partea închinării $1'],    // "the side of clean defilement"
+    ['<departe de închinări[i]? (curate|adevărate)>', 'gi', 'de partea închinării $1'], // Gemini live text; reversed the meaning
     ['<groapa cu leu>', 'gi', 'groapa cu lei'],
     ['<al lui alității>', 'gi', 'al loialității'],
     ['<tineri respirați>', 'gi', 'tineri exilați'],
