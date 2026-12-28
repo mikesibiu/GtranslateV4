@@ -26,7 +26,8 @@ privire realiza respectă respecta respectam scris situația sluji susține turn
 # 2026-12-20 (approved by the owner): these Romanian forms carry an article or a case that one
 # fixed English word cannot: "love wife", "God's point of the family" (punct de vedere),
 # "in people lives", "raises the death". Matched exactly, accents included.
-REMOVE_EXACT = {'soția', 'punctul', 'oamenilor', 'morții'}
+# 2026-12-27 (approved by the owner): fiecare→each gave "It will each be important" (de fiecare dată).
+REMOVE_EXACT = {'soția', 'punctul', 'oamenilor', 'morții', 'fiecare'}
 
 FIX = {  # wrong word form / wrong sense / mid-sentence capital → corrected target
     'fidel': 'faithful', 'prevăzător': 'discreet', 'bătrânilor': 'elders', 'batranii': 'elders', 'batrani': 'elders',

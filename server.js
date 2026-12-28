@@ -64,7 +64,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v251';
+const APP_VERSION = 'v255';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -233,14 +233,13 @@ const translateClient = googleCredentials
 const projectId = googleCredentials?.project_id || credentialsProjectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCP_PROJECT;
 const location = process.env.GOOGLE_CLOUD_LOCATION || 'us-central1';
 const parent = projectId ? `projects/${projectId}/locations/${location}` : null;
-// Two unidirectional glossaries — one per translation direction.
-// Both contain the same 734 JW domain entries; the en→ro one has columns swapped.
+// Romanian → English only. The en→ro glossary (en-ro-religious-terms, the same list with its columns swapped)
+// is still in Google Cloud but not used since v254, approved by the owner: against the published Romanian it
+// made 778 of 1,064 passages worse and 126 better. verifyReligiousTerms corrects the terms Google misses.
 const roEnGlossaryPath = parent ? `${parent}/glossaries/ro-en-religious-terms` : null;
-const enRoGlossaryPath = parent ? `${parent}/glossaries/en-ro-religious-terms` : null;
 // Helper: pick the right glossary path for a given translation direction
 function getGlossaryPath(sourceLangCode, targetLangCode) {
     if (sourceLangCode === 'ro' && targetLangCode === 'en') return roEnGlossaryPath;
-    if (sourceLangCode === 'en' && targetLangCode === 'ro') return enRoGlossaryPath;
     return null; // no glossary for other language pairs
 }
 const translationModel = process.env.TRANSLATION_MODEL || 'advanced';
@@ -260,7 +259,6 @@ logger.info('✅ Google Cloud Translation v3 client initialized', {
     location,
     translationModel,
     roEnGlossary: roEnGlossaryPath || 'disabled',
-    enRoGlossary: enRoGlossaryPath || 'disabled',
 });
 
 // Log startup configuration
@@ -728,7 +726,7 @@ async function translateWithRetry(text, targetLang, sourceLanguage, clientId, ma
         throw new Error('Source language is required for translation');
     }
 
-    // Pick direction-appropriate glossary (ro→en or en→ro; null for other pairs)
+    // Pick direction-appropriate glossary (ro→en only; null for other pairs)
     const sourceLangCode = sourceLanguage.includes('-')
         ? sourceLanguage.split('-')[0]
         : sourceLanguage;
@@ -764,8 +762,9 @@ async function translateWithRetry(text, targetLang, sourceLanguage, clientId, ma
             const [response] = await translateClient.translateText(request);
 
             // When a glossary was applied, prefer glossary_translations (glossary-aware result)
-            const translation = (activeGlossaryPath && response.glossaryTranslations?.length)
-                ? useGrammaticalForms(response.glossaryTranslations[0].translatedText, response.translations?.[0]?.translatedText)
+            const withGlossary = activeGlossaryPath && response.glossaryTranslations?.[0]?.translatedText;
+            const translation = withGlossary // useGrammaticalForms knows English endings only
+                ? (targetLang.split('-')[0] === 'en' ? useGrammaticalForms(withGlossary, response.translations?.[0]?.translatedText) : withGlossary)
                 : response.translations[0].translatedText;
 
             return translation;
@@ -1814,14 +1813,17 @@ io.on('connection', (socket) => {
             // Language-aware: applyTermMappings and source-aware fixes assume
             // Romanian source. Only apply them for ro→* translations.
             // verifyReligiousTerms has its own internal guard (targetLang === 'ro').
-            // preserveSourceNumbers and preserveDates are language-agnostic.
+            // preserveSourceNumbers does not run for English speech: other languages write its numbers
+            // differently (144,000 → 144.000, 3.5 → 3,5, 7:30 p.m. → 19:30) and Google converts them.
             const sourceLangBase = currentLanguage.split('-')[0];
             if (sourceLangBase === 'ro') {
                 emitted = applyTermMappings(emitted, fullText);
             }
             emitted = verifyReligiousTerms(emitted, fullText, targetLanguage);
             // Compare with the repaired source, which is what MT saw; the raw one would undo number repairs.
-            emitted = preserveSourceNumbers(sourceLangBase === 'ro' ? normalizeSourceForMT(newText) : newText, emitted);
+            if (sourceLangBase !== 'en') {
+                emitted = preserveSourceNumbers(sourceLangBase === 'ro' ? normalizeSourceForMT(newText) : newText, emitted);
+            }
             emitted = preserveDates(newText, emitted);
             if (targetLanguage.split('-')[0] === 'en') {
                 emitted = cleanEnglishOutput(emitted, sourceLangBase === 'ro');

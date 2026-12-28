@@ -1380,65 +1380,54 @@ function applyTermMappings(text, sourceText = '') {
     return result;
 }
 
+// English word in the source → Romanian word to replace → the word Jehovah's Witnesses' Romanian publications use.
+// The new word takes over the case and article, so the grammar Google chose stays right. Where the gender
+// changes too, the word is left alone before a predicate that agrees with it ("adunarea … a fost minunată").
+const NO_PREDICATE = '(?!,?\\s+(?:care\\s+)?(?:nu\\s+)?(?:este|e|era|va fi|a fost|fusese)\\s+(?:\\p{L}+\\s+)?\\p{L}*(?:ă|oare)(?!\\p{L}))';
+const ROMANIAN_TERMS = [
+    [/\bjehovah\b/i, 'jehova|iehvoa|ievhova', () => 'Iehova'],
+    [/\bjesus\b/i, 'iisus', () => 'Isus'],
+    [/\bchrist\b/i, 'hristos|christos', () => 'Cristos'],
+    [/\bgod\b/i, 'dumnezău', () => 'Dumnezeu'],
+    [/\bsatan\b/i, '(?:lui )?satanei', () => 'lui Satan'],
+    [/\bsatan\b/i, 'satana|satană', () => 'Satan'],
+    [/\bthe devil\b/i, 'diavol(ul|ului)', (m, end) => `Diavol${end}`],
+    [/\brevelation\b/i, 'apocalips(a|ei)', (m, end) => (end === 'a' ? 'Revelația' : 'Revelației')],
+    [/\bkingdom\b/i, `împărăți(a|ei)(?= (?:lui (?:Dumnezeu|Iehova)|cerurilor)${NO_PREDICATE})`, (m, end) => (end === 'a' ? 'Regatul' : 'Regatului')],
+    [/\bheavens?\b/i, 'rai(ul|ului)?', (m, end = '') => `cer${end}`, /\bparadise\b/i],
+    [/\bmeetings?\b/i, 'întâlnir(e|ea|ii|i|ile|ilor)(?!(?:\\s+(?:lui|dintre)\\s+\\p{L}+)?\\s+(?:cu|dintre)(?!\\p{L}))', (m, end) => `întrunir${end}`],
+    [/\bgreat tribulation\b/i, 'mare(le|lui) necaz', (m, end) => `necazu${end === 'le' ? 'l' : 'lui'} cel mare`],
+    [/\bministerial servants?\b/i, '(slujitor(?:ul|ului|i|ii|ilor)?) ministerial(i?)', (m, noun, end) => `${noun} auxiliar${end}`],
+    [/\bcircuit assembly\b/i, `adun(area|ării) de circumscripție${NO_PREDICATE}`, (m, end) => `congres${end === 'area' ? 'ul' : 'ului'} de circumscripție`],
+    [/\bregional convention\b/i, `convenți(a|ei) regional(?:ă|e)${NO_PREDICATE}`, (m, end) => `congres${end === 'a' ? 'ul' : 'ului'} regional`],
+    [/\bsong\b/i, 'cântecul(?= (?:numărul |nr\\. ?)?\\d+(?!\\d|\\s+(?:este|e|era|va fi|a fost)(?!\\p{L})))', () => 'cântarea'],
+    [/\blife and ministry (?:meeting|workbook)\b/i, 'viața și (?:predicarea|slujirea|slujba|lucrarea)', () => 'Viața creștină și predicarea'],
+].map(([source, words, replace, unless]) => ({
+    source, unless, replace, words: new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'giu'),
+}));
+
 /**
- * Verify religious proper nouns survived translation correctly (en→ro direction).
+ * Use the terms of Jehovah's Witnesses' Romanian publications in a translation into Romanian.
  *
- * When translating English to Romanian, Google may produce incorrect variants of
- * JW proper nouns (e.g. 'Jehova' instead of 'Iehova', 'Biblie' instead of 'Biblia').
- * This function patches known bad variants to the authoritative Romanian JW form.
+ * Until v253 this replaced letters inside words ("diavolul" → "diavolulul", "cercetăm" → "cerulcetăm")
+ * and enforced forms the publications do not use (Hristos, Satana).
  *
- * Only runs when targetLang is 'ro'.
- *
- * @param {string} translated - Translation output to verify
- * @param {string} sourceText - Original English source (used to detect which terms appeared)
- * @param {string} targetLang - Target language code (only patches when 'ro')
+ * @param {string} translated - Translation output
+ * @param {string} sourceText - Original source: a term is only touched when its English word was said
+ * @param {string} targetLang - Target language code (only changes 'ro')
  * @returns {string} Corrected translation
  */
 function verifyReligiousTerms(translated, sourceText, targetLang) {
     if (targetLang !== 'ro') return translated;
-
-    // English trigger term → canonical Romanian JW form
-    const religiousTerms = {
-        'jehovah':  'Iehova',
-        'satan':    'Satana',
-        'bible':    'Biblia',
-        'jesus':    'Isus',
-        'christ':   'Hristos',
-        'god':      'Dumnezeu',
-        'devil':    'diavolul',
-        'kingdom':  'regatul',
-        'heaven':   'cerul',
-        'prayer':   'rugăciune',
-        'faith':    'credință',
-    };
-
-    // Canonical Romanian form → incorrect variants Google may produce
-    const romanianVariants = {
-        'Iehova':    ['Iehvoa', 'Ievhova', 'Jehova'],
-        'Satana':    ['Satan'],
-        'Isus':      ['Iisus'],
-        'Hristos':   ['Cristos', 'Christos'],
-        'Dumnezeu':  ['Dumnezău'],
-        'Biblia':    ['Biblie'],
-        'diavolul':  ['diavol'],
-        'regatul':   ['regat'],
-        'cerul':     ['cer'],
-        'rugăciune': ['rugăciunea'],
-        'credință':  ['credința'],
-    };
-
-    const sourceLower = sourceText.toLowerCase();
     let result = translated;
-
-    for (const [engTerm, roTerm] of Object.entries(religiousTerms)) {
-        if (new RegExp('\\b' + engTerm + '\\b').test(sourceLower)) {
-            for (const variant of (romanianVariants[roTerm] || [])) {
-                const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                result = result.replace(new RegExp(escaped, 'gi'), roTerm);
-            }
-        }
+    for (const { source, unless, words, replace } of ROMANIAN_TERMS) {
+        if (!source.test(sourceText) || (unless && unless.test(sourceText))) continue;
+        result = result.replace(words, (match, ...groups) => {
+            const term = replace(match, ...groups.filter(g => typeof g !== 'number').slice(0, -1));
+            const isCapital = match[0] !== match[0].toLowerCase() && !term.startsWith('lui ');
+            return isCapital ? term[0].toUpperCase() + term.slice(1) : term;
+        });
     }
-
     return result;
 }
 

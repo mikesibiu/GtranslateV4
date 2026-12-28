@@ -2611,39 +2611,31 @@ describe('verifyReligiousTerms', () => {
                 .to.equal('Iehova ne ajută');
         });
 
-        it('Biblie → Biblia when "bible" in source', () => {
-            expect(verifyReligiousTerms('Citiți din Biblie zilnic', 'Read the Bible daily', 'ro'))
-                .to.equal('Citiți din Biblia zilnic');
-        });
-
-        it('Iisus → Isus when "jesus" in source', () => {
-            expect(verifyReligiousTerms('Iisus Hristos', 'Jesus Christ', 'ro'))
-                .to.equal('Isus Hristos');
-        });
-
-        it('Cristos → Hristos when "christ" in source', () => {
-            expect(verifyReligiousTerms('Isus Cristos este Domn', 'Jesus Christ is Lord', 'ro'))
-                .to.equal('Isus Hristos este Domn');
-        });
-
-        it('Satan → Satana when "satan" in source', () => {
-            expect(verifyReligiousTerms('Satan este înfrânt', 'satan is defeated', 'ro'))
-                .to.equal('Satana este înfrânt');
-        });
-
-        it('Dumnezău → Dumnezeu when "god" in source', () => {
-            expect(verifyReligiousTerms('Dumnezău ne cheamă', 'God calls us', 'ro'))
-                .to.equal('Dumnezeu ne cheamă');
-        });
-
-        it('fixes multiple terms in one pass', () => {
-            const result = verifyReligiousTerms(
-                'Jehova și Iisus și Biblie',
-                'Jehovah and Jesus and the Bible',
-                'ro'
-            );
-            expect(result).to.equal('Iehova și Isus și Biblia');
-        });
+        const cases = [
+            ['Jesus Christ', 'Iisus Hristos', 'Isus Cristos'],
+            ['Satan the Devil', 'Satana diavolul', 'Satan Diavolul'],
+            ["Satan's world", 'lumea Satanei', 'lumea lui Satan'],
+            ["the Devil's influence", 'influența diavolului', 'influența Diavolului'],
+            ['God calls us', 'Dumnezău ne cheamă', 'Dumnezeu ne cheamă'],
+            ['Read Revelation 21', 'Citiți Apocalipsa 21', 'Citiți Revelația 21'],
+            ['the book of Revelation', 'cartea Apocalipsei', 'cartea Revelației'],
+            ["King of God's Kingdom", 'Regele Împărăției lui Dumnezeu', 'Regele Regatului lui Dumnezeu'],
+            ['Kingdom of the heavens', 'Împărăția cerurilor', 'Regatul cerurilor'],
+            ['a hope in heaven', 'o speranță în rai, raiul', 'o speranță în cer, cerul'],
+            ['part of the meeting', 'partea întâlnirii', 'partea întrunirii'],
+            ['Meetings help us', 'Întâlnirile ne ajută', 'Întrunirile ne ajută'],
+            ['the great tribulation', 'Marele necaz', 'Necazul cel mare'],
+            ['The ministerial servants', 'Slujitorii ministeriali', 'Slujitorii auxiliari'],
+            ['a ministerial servant', 'un slujitor ministerial', 'un slujitor auxiliar'],
+            ['the circuit assembly', 'la adunarea de circumscripție', 'la congresul de circumscripție'],
+            ['the regional convention', 'la convenția regională de la', 'la congresul regional de la'],
+            ['the regional convention program', 'programul convenției regionale', 'programul congresului regional'],
+            ['Sing song number 45', 'Cântați cântecul numărul 45', 'Cântați cântarea numărul 45'],
+            ['The Life and Ministry Meeting', 'Întrunirea „Viața și predicarea”', 'Întrunirea „Viața creștină și predicarea”'],
+        ];
+        for (const [source, from, to] of cases) {
+            it(`${from} → ${to}`, () => expect(verifyReligiousTerms(from, source, 'ro')).to.equal(to));
+        }
     });
 
     describe('no false replacements', () => {
@@ -2651,6 +2643,40 @@ describe('verifyReligiousTerms', () => {
             // "jehovah" not in source → no replacement
             const text = 'Jehova ne binecuvântează';
             expect(verifyReligiousTerms(text, 'God loves us', 'ro')).to.equal(text);
+        });
+
+        it('leaves words that are already right, and words that merely contain a term', () => {
+            for (const text of [
+                'Satan Diavolul este real, iar Regatul lui Dumnezeu va domni în cer.',
+                'Cercetăm ce îi cerem lui Dumnezeu. Credința și rugăciunea ne ajută.',
+                'Isus Cristos, o Biblie, din Biblie, traiul, raion, mă întâlnesc, împărăția este mare',
+            ]) {
+                expect(verifyReligiousTerms(text, 'Satan the Devil God heaven kingdom faith prayer Bible Jesus Christ meeting', 'ro')).to.equal(text);
+            }
+        });
+
+        const same = [
+            ['the life and ministry of Jesus', 'viața și lucrarea lui Isus'],
+            ["God's Kingdom is real", 'Împărăția lui Dumnezeu este reală'],
+            ['the circuit assembly was wonderful', 'Adunarea de circumscripție a fost foarte minunată'],
+            ['the regional convention will be held', 'Convenția regională va fi ținută în iulie'],
+            ['song number 45 is beautiful', 'Cântecul numărul 45 este frumos'],
+            ["this meeting: Jesus' meeting with the woman", 'întâlnirea lui Isus cu femeia'],
+            ['I enjoy meeting new people', 'Îmi place întâlnirea cu oameni noi'],
+        ];
+        for (const [source, text] of same) {
+            it(`leaves "${text}"`, () => expect(verifyReligiousTerms(text, source, 'ro')).to.equal(text));
+        }
+
+        it('still changes them when nothing agrees with the old gender', () => {
+            const fix = (text) => verifyReligiousTerms(text, "God's Kingdom, circuit assembly, regional convention, song", 'ro');
+            expect(fix('Împărăția lui Dumnezeu este aproape')).to.equal('Regatul lui Dumnezeu este aproape');
+            expect(fix('Adunarea de circumscripție va avea loc sâmbătă')).to.equal('Congresul de circumscripție va avea loc sâmbătă');
+            expect(fix('Cântecul 45 și rugăciunea')).to.equal('Cântarea 45 și rugăciunea');
+        });
+
+        it('keeps "rai" when paradise is spoken of', () => {
+            expect(verifyReligiousTerms('raiul pe pământ', 'paradise under the heavens', 'ro')).to.equal('raiul pe pământ');
         });
 
         it('does not do partial word matches (word boundary check)', () => {

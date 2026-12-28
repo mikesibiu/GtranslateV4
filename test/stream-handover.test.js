@@ -20,7 +20,7 @@ describe('planned handover between recognition streams', function () {
     this.timeout(20000);
     let server, socket, events, shown, output;
 
-    async function start(scenario, limitMs = 1000, script = null) {
+    async function start(scenario, limitMs = 1000, script = null, [sourceLanguage, targetLang] = ['ro-RO', 'en']) {
         const port = await new Promise((resolve) => { // a port that is free right now
             const probe = net.createServer().listen(0, () => {
                 const free = probe.address().port;
@@ -44,7 +44,7 @@ describe('planned handover between recognition streams', function () {
         socket.on('translation-result', d => shown.push(d.translated));
         await new Promise((resolve) => {
             socket.on('streaming-started', resolve);
-            socket.on('connect', () => socket.emit('start-streaming', { sourceLanguage: 'ro-RO', targetLang: 'en', mode: 'talks' }));
+            socket.on('connect', () => socket.emit('start-streaming', { sourceLanguage, targetLang, mode: 'talks' }));
         });
     }
     async function speak(ms, state = { tag: 1 }) {
@@ -82,6 +82,15 @@ describe('planned handover between recognition streams', function () {
         expect(events.some(e => e.ev === 'audio' && e.id === 1)).to.equal(true);
         expect(audioTags()).to.deep.equal(Array.from({ length: tag - 1 }, (_, i) => i + 1));
     });
+
+    for (const [languages, glossary] of [[['ro-RO', 'en'], 'ro-en-religious-terms'], [['en-US', 'ro'], null]]) {
+        it(`translates ${languages.join(' to ')} with ${glossary || 'no'} glossary`, async () => {
+            await start('script', 60000, [[0, 'Good evening to all the brothers.', true]], languages);
+            await speak(600);
+            expect(events.filter(e => e.ev === 'translate').map(e => e.glossary)).to.deep.equal([glossary]);
+            expect(shown).to.have.length(1);
+        });
+    }
 
     it('shows a new sentence that differs from the last one by a word', async () => {
         await start('script', 60000, [
