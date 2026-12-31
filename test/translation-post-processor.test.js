@@ -3749,3 +3749,26 @@ describe('v248: 2026-12-27 automatic review', () => {
         expect(normalizeSourceForMT('lumina adevăruluiŞi avem')).to.equal('lumina adevărului Şi avem');
     });
 });
+
+describe('v264: 2026-12-31 automatic review', () => {
+    const { normalizeSourceForMT } = require('../translation-post-processor');
+    [
+        ['Ieh hova nu vede', 'Iehova nu vede'],
+        ['Iepova a părăsit țara', 'Iehova a părăsit țara'],
+        ['iepureva nu vede', 'Iehova nu vede'],
+        ['Vai, Doamne peveranihova', 'Vai, Doamne Suverane Iehova'],
+        ['și la turul de veghe avem', 'și la Turnul de veghe avem'],
+        ['Reciem această demonstrație', 'Apreciem această demonstrație'],
+        ['cum va fi lăsplădit omul', 'cum va fi răsplătit omul'],
+        ['va îndepărta batjocula', 'va îndepărta batjocura'],
+        ['se simțeau mici și neajsodorați', 'se simțeau mici și neajutorați'],
+        ['de vii la mine cu băiețe', 'de vii la mine cu bețe'],
+        ['ai condus această parte, însemnate spirituale', 'ai condus această parte, nestemate spirituale'],
+        ['partea însemnate spirituale', 'partea nestemate spirituale'],
+        ['noi reciem efortul', 'noi apreciem efortul'],
+    ].forEach(([heard, want]) => it(`repairs "${heard}"`, () => expect(normalizeSourceForMT(heard)).to.equal(want)));
+    ['un iepure va fugi', 'turul orașului de mâine', 'a stat de veghe toată noaptea', 'reci și ude',
+        'hai, băiețe, vino aici', 'au realizări însemnate și spirituale', 'Iehova nu vede',
+        'o parte însemnată din viața spirituală']
+        .forEach(t => it(`leaves "${t}" alone`, () => expect(normalizeSourceForMT(t)).to.equal(t)));
+});

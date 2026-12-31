@@ -2044,10 +2044,28 @@ const RO_STT_REPAIRS_2026_12_27_B = [
     ['<([Tt])urnu (de [Vv]eghe)>', 'g', '$1urnul $2'],                             // left untranslated as a place name
     ['<graful (\\d{1,2})>', 'gi', 'paragraful $1'],                             // "chart 2" (cut-off "paragraful")
 ];
+// 2026-12-31 automatic review (Thursday meeting; Ezekiel 9-10, 1 Samuel 17). Each form is not Romanian,
+// or not valid in that position.
+const RO_STT_REPAIRS_2026_12_31 = [
+    ['<Ieh hova>', 'g', 'Iehova'],                                              // "The LORD does not see"
+    ['<[Ii]epova>', 'g', 'Iehova'],                                             // left as "Iepova"
+    ['<[Ii]epureva>', 'g', 'Iehova'],                                           // "the hare has left the country"
+    ['<peveranihova>', 'gi', 'Suverane Iehova'],                                // Ezekiel 9:8, "gone to the wilderness"
+    ['<turul de veghe>', 'gi', 'Turnul de veghe'],                              // "the watch tour"
+    ['<Reciem>', 'g', 'Apreciem'],                                              // "Let's repeat"
+    ['<reciem>', 'g', 'apreciem'],
+    ['<lăsplădit>', 'gi', 'răsplătit'],                                         // 1 Samuel 17:26
+    ['<batjocula>', 'gi', 'batjocura'],
+    ['<neajsodorați>', 'gi', 'neajutorați'],
+    // 1 Samuel 17:43 "cu bețe" (with sticks) heard as "cu băiețe" → "with young men".
+    ['<(vii la mine cu) băiețe>', 'gi', '$1 bețe'],
+    // "nestemate spirituale" (spiritual gems): a plural adjective cannot follow the singular "parte".
+    ['<(parte|partea)(,?) însemnate spirituale>', 'gi', '$1$2 nestemate spirituale'],
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
     ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20, ...RO_STT_REPAIRS_2026_12_20_B, ...RO_STT_REPAIRS_2026_12_24,
-    ...RO_STT_REPAIRS_2026_12_27, ...RO_STT_REPAIRS_2026_12_27_B].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_12_27, ...RO_STT_REPAIRS_2026_12_27_B, ...RO_STT_REPAIRS_2026_12_31].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates
