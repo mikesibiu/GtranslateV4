@@ -27,7 +27,7 @@ Then restart Claude Code. That's all.
 ```
 your-project/
 ├── CLAUDE.md               ← workflow rules Claude reads every session
-└── .claude/
+└── .kb/
     ├── kb.py               ← the database manager (pure Python stdlib)
     └── knowledge.db        ← SQLite knowledge base (commit this to git)
 ```

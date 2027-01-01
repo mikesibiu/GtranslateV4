@@ -27,6 +27,9 @@ When the user asks "any recent errors?" or similar:
 6. **Push to `origin` (GitHub) only** — no Heroku, Koyeb auto-deploys from GitHub
 7. **Always `unset KOYEB_TOKEN`** before any `koyeb` CLI command
 8. **Check Koyeb logs before diagnosing any bug** — do not guess at causes first
+9. **Before ending any task, commit and push every local change** (after tests and QA pass), including
+   `.kb/knowledge.db` and untracked files. Start each task with `git pull --ff-only`. Never leave the
+   local copy and GitHub out of sync. Check logs for a live meeting before pushing to `main`.
 
 ---
 
