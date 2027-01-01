@@ -21,7 +21,8 @@ function replaceTerms(terms, translated, sourceText) {
             if (match.length > 3 && match === match.toUpperCase()) return term.toUpperCase();
             if (match[0] === match[0].toLowerCase() || term.startsWith('lui ')) return term;
             // "Duhul Sfânt" has a capital everywhere, "spiritul sfânt" only where a sentence starts.
-            if (term.startsWith('spirit') && !/(?:^|[.!?„:]\s*)$/.test(before)) return term;
+            // Likewise "Ziua Recunoștinței" and "aducerea de mulțumiri".
+            if (/^(?:spirit|aducer)/.test(term) && !/(?:^|[.!?„:]\s*)$/.test(before)) return term;
             return term[0].toUpperCase() + term.slice(1);
         });
     }

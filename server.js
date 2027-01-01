@@ -1424,6 +1424,10 @@ io.on('connection', (socket) => {
         'Filipeni',
         'Exodul',
         'în duh și în adevăr',
+        // 2027-01-01 review. Heard as "școlii calad", "școlii gala", "de la Galați", "la Battle".
+        'Școala Galaad',
+        'Școlii Galaad',
+        'slujesc la Betel',
     ];
 
     // Helper function to update last activity time
