@@ -1140,6 +1140,23 @@ function applyTermMappings(text, sourceText = '') {
         result = result.replace(/\b(h)oly devotion\b/gi, (m, h) => (h === 'H' ? 'Godly' : 'godly') + m.slice(4));
     }
 
+    // 2027-01-02 review of official recordings. "mărturia cu căruciorul" is cart witnessing ("testimony with the stroller").
+    if (/\bmarturi\w*\s+(?:publica\s+)?cu\s+caruci/i.test(sourceNorm)) {
+        result = result.replace(/\b(?:(?:the|a) )?(?:testimony|witnessing) with (?:the |a )?(?:stroller|trolley|cart)s?\b/gi,
+            (m) => (/^[A-Z]/.test(m) ? 'Cart' : 'cart') + ' witnessing');
+    }
+    // "ca celibatar" only says that someone is not married; "a celibate" has taken a vow, as a priest or monk may have.
+    if (/\bcel+ibatar/i.test(sourceNorm) && !/\b(?:preot|preoti|calugar|monah|juram)/i.test(sourceNorm)) {
+        result = result.replace(/\b(as a) celibate\b(?=\s*(?:[.,;:!?]|$)|\s+(?:for|in|at|before|until|when)\b)/gi, '$1 single person');
+    }
+    // "legenda imaginii" is the caption of a picture, not a legend.
+    if (/\blegenda\s+(?:imagin|fotografi|ilustrati)/i.test(sourceNorm)) {
+        const caption = (m, before, legend, after = '') => `${before}${legend[0] === 'L' ? 'Caption' : 'caption'}${after}`;
+        result = result
+            .replace(/\b((?:picture|image|photo|illustration)(?:['’]s)? )(legend)\b/gi, (m, before, legend) => caption(m, before, legend))
+            .replace(/()\b(legend)( (?:of|to|for|under) the (?:picture|image|photo|illustration))\b/gi, (m, before, legend, after) => caption(m, before, legend, after));
+    }
+
     // "the verse say" → "the verse says" (3rd-person -s missing, same pattern as "the Bible say")
     result = result.replace(/\bthe verse say\b/gi, 'the verse says');
 
@@ -1400,6 +1417,10 @@ const { FRENCH_TERMS } = require('./french-romanian');
 function repairEnglish(text) {
     return text
         .replace(/\bGil+iad\b/g, 'Gilead') // as speech recognition writes it
+        .replace(/(^|[.!?]\s+)C,? glossary\b/g, '$1See glossary') // "See Glossary", read aloud from a footnote
+        // "Exodus 34:6 reads" became "citește" (is reading). Only where the verse itself starts the clause and
+        // nothing but the quotation follows: in "whoever opens John 3:16 reads about love" a person is reading.
+        .replace(/((?:^|[.!?]\s+|\b(?:[Aa]nd|[Nn]ow|[Ss]o),? )(?:(?:[1-3]|First|Second|Third) )?[A-Z][a-z]+(?: of [A-Z][a-z]+)? \d+[:.]\d+(?:(?:\s*[-–,]\s*|,? (?:and|through|to) )\d+)*),? reads(?=\s*(?:[.,:]|$)|\s+as follows\b)/g, '$1 says')
         // Speech recognition puts a comma in "loyal love", which became two qualities. Only after a word that
         // cannot end in "loyal": "be loyal, love your neighbor" keeps its comma.
         .replace(/\b((?:(?:Jehovah|God|Christ)['’]s|his|your|their|our|in|of|with|glossary|show(?:s|ed|n|ing)?) loyal), love\b/gi, '$1 love')
@@ -1418,7 +1439,23 @@ const THANKSGIVING_IN_PRAYER = new RegExp([
     // "Thanksgiving, expressing our gratitude to God": only as the first word, so not "This Thanksgiving, expressing …"
     '(?:^|[.!?]\\s+)thanksgiving,? (?:expressing|giving) (?:our )?(?:gratitude|thanks) to (?:God|Jehovah)\\b',
 ].join('|'), 'i');
+// Reminders that are counsel. A photo can be a reminder too, and that one is an "amintire".
+const REMINDERS_AS_COUNSEL = new RegExp([
+    '\\b(?:encouragement|counsel|admonition|instructions?|points) (?:and|in) (?:\\w+ )?reminders\\b',
+    '\\breminders and (?:\\w+ )?(?:encouragement|counsel|admonition|instructions?)\\b',
+    '\\b(?:Jehovah|God)[\'’]s (?:\\w+ )?reminders\\b',
+].join('|'), 'i');
+// A branch of the organization ("filială"), not of a tree ("ramură"). Both words are feminine.
+const BRANCH_OFFICE = new RegExp([
+    '\\brespective branch(?:es)?\\b',
+    '\\bbranch(?:es)? (?:offices?|committees?)\\b',
+    '\\bserv(?:e|es|ed|ing) (?:at|in) (?:(?:the|a|our|your|their|another) )?branch(?:es)?\\b',
+].join('|'), 'i');
+const BRANCH_ENDINGS = { ă: 'ă', a: 'a', i: 'e', ii: 'ei', ile: 'ele', ilor: 'elor' };
 const ROMANIAN_TERMS = compileTerms([
+    [REMINDERS_AS_COUNSEL, '(?<!unei )amintiri(le|lor)?', (m, end = '') => `îndemnuri${end}`, /\bmemor(?:y|ies)\b|\bremember/i],
+    [BRANCH_OFFICE, 'ramur(ă|a|i|ii|ile|ilor)', (m, end) => `filial${BRANCH_ENDINGS[end]}`,
+        /\b(?:trees?|vines?|olives?|figs?|fruit|leaf|leaves|roots?|military|army|science|government|industry)\b/i],
     [/\bjehovah\b/i, 'jehova|iehvoa|ievhova', () => 'Iehova'],
     [/\bjesus\b/i, 'iisus', () => 'Isus'],
     [/\bchrist\b/i, 'hristos|christos', () => 'Cristos'],
@@ -2087,10 +2124,16 @@ const RO_STT_REPAIRS_2027_01_01 = [
     ['<((?:cursanți(?:i|lor)|absolvenți(?:i|lor)|profesorii|profesorilor|clasa|clase|clasei) (?:(?:a|ai|ale) )?școlii) gala>(?! (?:de|din|a|s|se|este|va|anual\\p{L}*|premiilor|Galaction)>)',
         'gi', '$1 Galaad'],                                                     // "the Gala School"
 ];
+// 2027-01-02 review of official recordings.
+const RO_STT_REPAIRS_2027_01_02 = [
+    // Betel, like "în Battle" above. Not before a capital ("la Battle Creek"), nor for the English town.
+    ['<([lL]a) Battle>(?! (?:\\p{Lu}|(?:în|din) Anglia))', 'g', '$1 Betel'],      // "I have been at battle for five years"
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
     ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20, ...RO_STT_REPAIRS_2026_12_20_B, ...RO_STT_REPAIRS_2026_12_24,
-    ...RO_STT_REPAIRS_2026_12_27, ...RO_STT_REPAIRS_2026_12_27_B, ...RO_STT_REPAIRS_2027_01_01].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_12_27, ...RO_STT_REPAIRS_2026_12_27_B, ...RO_STT_REPAIRS_2027_01_01,
+    ...RO_STT_REPAIRS_2027_01_02].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates
