@@ -1127,6 +1127,36 @@ function applyTermMappings(text, sourceText = '') {
         result = result.replace(/\byou learn\b/gi, (m) => (m[0] === 'Y' ? 'You' : 'you') + ' teach');
     }
 
+    // The reverse: with a secret or a lesson as its object and nobody being taught, "a învățat" is "learned"
+    // (2027-01-01: "taught a secret"). Not after a pronoun ("ne-a învățat o lecție" = taught us), and not
+    // when the speaker also says "a preda" (to teach). An English passive stays ("was never taught the lesson").
+    if (/(?<!\b(?:i|ii|l|le|ne|m|v|te|ti|mi)[\s-]+(?:a|au|am|ai|ati)\s+)\binvatat\s+(?:un\s+secret|secretul|o\s+lectie|lectia)\b/i.test(sourceNorm)
+        && !/\bpreda/i.test(sourceNorm)) {
+        result = result.replace(/(?<!\b(?:was|were|is|are|been|being|be|get|got)(?:n['’]t)?\s+(?:\w+\s+){0,2})\btaught (?=(?:a|an|the|this|that) (?:\w+ )?(?:secret|lesson)\b)/g, 'learned ');
+    }
+
+    // "devoțiune sfântă" is "godly devotion" (1 Timothy 4:7), not "holy devotion" (2027-01-01).
+    if (/\bdevotiun\w*\s+sfant/i.test(sourceNorm)) {
+        result = result.replace(/\b(h)oly devotion\b/gi, (m, h) => (h === 'H' ? 'Godly' : 'godly') + m.slice(4));
+    }
+
+    // 2027-01-02 review of official recordings. "mărturia cu căruciorul" is cart witnessing ("testimony with the stroller").
+    if (/\bmarturi\w*\s+(?:publica\s+)?cu\s+caruci/i.test(sourceNorm)) {
+        result = result.replace(/\b(?:(?:the|a) )?(?:testimony|witnessing) with (?:the |a )?(?:stroller|trolley|cart)s?\b/gi,
+            (m) => (/^[A-Z]/.test(m) ? 'Cart' : 'cart') + ' witnessing');
+    }
+    // "ca celibatar" only says that someone is not married; "a celibate" has taken a vow, as a priest or monk may have.
+    if (/\bcel+ibatar/i.test(sourceNorm) && !/\b(?:preot|preoti|calugar|monah|juram)/i.test(sourceNorm)) {
+        result = result.replace(/\b(as a) celibate\b(?=\s*(?:[.,;:!?]|$)|\s+(?:for|in|at|before|until|when)\b)/gi, '$1 single person');
+    }
+    // "legenda imaginii" is the caption of a picture, not a legend.
+    if (/\blegenda\s+(?:imagin|fotografi|ilustrati)/i.test(sourceNorm)) {
+        const caption = (m, before, legend, after = '') => `${before}${legend[0] === 'L' ? 'Caption' : 'caption'}${after}`;
+        result = result
+            .replace(/\b((?:picture|image|photo|illustration)(?:['’]s)? )(legend)\b/gi, (m, before, legend) => caption(m, before, legend))
+            .replace(/()\b(legend)( (?:of|to|for|under) the (?:picture|image|photo|illustration))\b/gi, (m, before, legend, after) => caption(m, before, legend, after));
+    }
+
     // "the verse say" → "the verse says" (3rd-person -s missing, same pattern as "the Bible say")
     result = result.replace(/\bthe verse say\b/gi, 'the verse says');
 
@@ -1387,6 +1417,13 @@ const { FRENCH_TERMS } = require('./french-romanian');
 function repairEnglish(text) {
     return text
         .replace(/\bGil+iad\b/g, 'Gilead') // as speech recognition writes it
+        .replace(/(^|[.!?]\s+)C,? glossary\b/g, '$1See glossary') // "See Glossary", read aloud from a footnote
+        // "Exodus 34:6 reads" became "citește" (is reading). Only where the verse itself starts the clause and
+        // nothing but the quotation follows: in "whoever opens John 3:16 reads about love" a person is reading.
+        .replace(/((?:^|[.!?]\s+|\b(?:[Aa]nd|[Nn]ow|[Ss]o),? )(?:(?:[1-3]|First|Second|Third) )?[A-Z][a-z]+(?: of [A-Z][a-z]+)? \d+[:.]\d+(?:(?:\s*[-–,]\s*|,? (?:and|through|to) )\d+)*),? reads(?=\s*(?:[.,:]|$)|\s+as follows\b)/g, '$1 says')
+        // Speech recognition puts a comma in "loyal love", which became two qualities. Only after a word that
+        // cannot end in "loyal": "be loyal, love your neighbor" keeps its comma.
+        .replace(/\b((?:(?:Jehovah|God|Christ)['’]s|his|your|their|our|in|of|with|glossary|show(?:s|ed|n|ing)?) loyal), love\b/gi, '$1 love')
         .replace(/\b(Jehovah|God)((?: is| was| got| gets| became| must have been| would be)(?: so| very| really)?) mad\b(?! about)/g, '$1$2 angry');
 }
 
@@ -1394,7 +1431,31 @@ function repairEnglish(text) {
 // The new word takes over the case and article, so the grammar Google chose stays right. Where the gender
 // changes too, the word is left alone before a predicate that agrees with it ("adunarea … a fost minunată").
 const GILEAD_SCHOOL = { universitatea: 'Școala', universității: 'Școlii', universitate: 'Școală', liceului: 'Școlii' };
+const THANKSGIVING_IN_PRAYER = new RegExp([
+    '\\bprayers? of thanksgiving\\b',
+    '\\bpray(?:s|ed|ing|ers?)?(?: and supplications?)?(?: to (?:God|Jehovah|him))?,? (?:along |together )?with thanksgiving(?=\\s*(?:[.,;:!?]|$)| to (?:God|Jehovah|him)\\b)',
+    '\\bthanksgiving (?:is|should be) (?:an? )?(?:\\w+ )?part of (?:our |your |every )?prayers?\\b',
+    '\\b(?:value|importance) of thanksgiving (?:in (?:our |your )?prayers?|when (?:we|you) pray)\\b',
+    // "Thanksgiving, expressing our gratitude to God": only as the first word, so not "This Thanksgiving, expressing …"
+    '(?:^|[.!?]\\s+)thanksgiving,? (?:expressing|giving) (?:our )?(?:gratitude|thanks) to (?:God|Jehovah)\\b',
+].join('|'), 'i');
+// Reminders that are counsel. A photo can be a reminder too, and that one is an "amintire".
+const REMINDERS_AS_COUNSEL = new RegExp([
+    '\\b(?:encouragement|counsel|admonition|instructions?|points) (?:and|in) (?:\\w+ )?reminders\\b',
+    '\\breminders and (?:\\w+ )?(?:encouragement|counsel|admonition|instructions?)\\b',
+    '\\b(?:Jehovah|God)[\'’]s (?:\\w+ )?reminders\\b',
+].join('|'), 'i');
+// A branch of the organization ("filială"), not of a tree ("ramură"). Both words are feminine.
+const BRANCH_OFFICE = new RegExp([
+    '\\brespective branch(?:es)?\\b',
+    '\\bbranch(?:es)? (?:offices?|committees?)\\b',
+    '\\bserv(?:e|es|ed|ing) (?:at|in) (?:(?:the|a|our|your|their|another) )?branch(?:es)?\\b',
+].join('|'), 'i');
+const BRANCH_ENDINGS = { ă: 'ă', a: 'a', i: 'e', ii: 'ei', ile: 'ele', ilor: 'elor' };
 const ROMANIAN_TERMS = compileTerms([
+    [REMINDERS_AS_COUNSEL, '(?<!unei )amintiri(le|lor)?', (m, end = '') => `îndemnuri${end}`, /\bmemor(?:y|ies)\b|\bremember/i],
+    [BRANCH_OFFICE, 'ramur(ă|a|i|ii|ile|ilor)', (m, end) => `filial${BRANCH_ENDINGS[end]}`,
+        /\b(?:trees?|vines?|olives?|figs?|fruit|leaf|leaves|roots?|military|army|science|government|industry)\b/i],
     [/\bjehovah\b/i, 'jehova|iehvoa|ievhova', () => 'Iehova'],
     [/\bjesus\b/i, 'iisus', () => 'Isus'],
     [/\bchrist\b/i, 'hristos|christos', () => 'Cristos'],
@@ -1413,6 +1474,12 @@ const ROMANIAN_TERMS = compileTerms([
     [/\bsong\b/i, 'cântecul(?= (?:numărul |nr\\. ?)?\\d+(?!\\d|\\s+(?:este|e|era|va fi|a fost)(?!\\p{L})))', () => 'cântarea'],
     [/\bgili?l?[ei]ad\b/i, 'gil[ei]ad(?:-?(ul|ului))?', (m, end = '') => `Galaad${end}`],
     [/\bgili?l?[ei]ad\b/i, '(universitatea|universității|universitate|liceului) galaad', (m, school) => `${GILEAD_SCHOOL[school]} Galaad`, /\b(?:university|high school)\b/i],
+    [/\bbethel\b/i, 'bethel(?:-?(ul|ului))?', (m, end = '') => `Betel${end}`, /\bbethel (?:church|park|music)\b/i],
+    // Thanksgiving in prayer, not the holiday. The new words are feminine too, so the grammar stays right.
+    // Only for the wordings in THANKSGIVING_IN_PRAYER: "pray" somewhere near the word proves nothing. Said twice,
+    // one of the two may be the holiday, so both are left alone.
+    [THANKSGIVING_IN_PRAYER, '(?:(de) )?zi(ua|lei) recunoștinței', (m, de, end) => (de ? 'de mulțumire' : `aducer${end === 'ua' ? 'ea' : 'ii'} de mulțumiri`),
+        /\bthanksgiving (?:day|dinner|holiday|meal|weekend)\b|\bthanksgiving\b[^]*\bthanksgiving\b/i],
     [/\bassignments?\b/i, 'misiun(e|ea|ii|i|ile|ilor)', (m, end) => `repartiți${{ e: 'e', ea: 'a', ii: 'ei', i: 'i', ile: 'ile', ilor: 'ilor' }[end]}`, /\bmissions?\b/i],
     // "Lucrarea" is feminine: only where nothing around the word has to agree with it.
     [/\bministry\b/i, '(în|din) minister(?:ul)?(?: de teren)?(?=\\s*(?:[.,;:!?]|$)|\\s+(?:și|sau|când|dacă|pentru|cu)(?!\\p{L}))', (m, where) => `${where} lucrarea de predicare`],
@@ -2044,10 +2111,29 @@ const RO_STT_REPAIRS_2026_12_27_B = [
     ['<([Tt])urnu (de [Vv]eghe)>', 'g', '$1urnul $2'],                             // left untranslated as a place name
     ['<graful (\\d{1,2})>', 'gi', 'paragraful $1'],                             // "chart 2" (cut-off "paragraful")
 ];
+// 2027-01-01 review of official recordings. The first two reversed the meaning.
+const RO_STT_REPAIRS_2027_01_01 = [
+    // "n-o" written without its hyphen: the lone "n" is ignored and the negation lost ("you will" for "you won't").
+    // Only before a future or "să", where "n o" can be nothing else.
+    ['(?<!(?:litera|literele) )<([nN]) o (voi|vei|va|vom|veți|vor|să)>', 'g', '$1u o $2'],
+    // "nu mai" needs a verb after it, so before a name it is "numai" (only).
+    ['<([nN])u mai (Iehova|Dumnezeu)>', 'g', '$1umai $2'],                       // "Jehovah can no longer" for "only Jehovah can"
+    // Galaad. "Calad" is not a word. "Gala" is, and a name too (Școala Gala Galaction), so that one needs a word
+    // for the school's students, graduates, teachers or class before it, and nothing after it that describes a gala.
+    ['<(școlii) calad>', 'gi', '$1 Galaad'],                                    // "Calad High School"
+    ['<((?:cursanți(?:i|lor)|absolvenți(?:i|lor)|profesorii|profesorilor|clasa|clase|clasei) (?:(?:a|ai|ale) )?școlii) gala>(?! (?:de|din|a|s|se|este|va|anual\\p{L}*|premiilor|Galaction)>)',
+        'gi', '$1 Galaad'],                                                     // "the Gala School"
+];
+// 2027-01-02 review of official recordings.
+const RO_STT_REPAIRS_2027_01_02 = [
+    // Betel, like "în Battle" above. Not before a capital ("la Battle Creek"), nor for the English town.
+    ['<([lL]a) Battle>(?! (?:\\p{Lu}|(?:în|din) Anglia))', 'g', '$1 Betel'],      // "I have been at battle for five years"
+];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
     ...RO_STT_REPAIRS_2026_12_17, ...RO_STT_REPAIRS_2026_12_20, ...RO_STT_REPAIRS_2026_12_20_B, ...RO_STT_REPAIRS_2026_12_24,
-    ...RO_STT_REPAIRS_2026_12_27, ...RO_STT_REPAIRS_2026_12_27_B].map(([p, f, r]) => [roWordRegex(p, f), r]);
+    ...RO_STT_REPAIRS_2026_12_27, ...RO_STT_REPAIRS_2026_12_27_B, ...RO_STT_REPAIRS_2027_01_01,
+    ...RO_STT_REPAIRS_2027_01_02].map(([p, f, r]) => [roWordRegex(p, f), r]);
 
 /**
  * Pre-translation fixes to the Romanian STT text, for the MT call only (post-processing gates

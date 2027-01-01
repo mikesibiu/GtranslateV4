@@ -64,7 +64,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v264';
+const APP_VERSION = 'v265';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -1424,6 +1424,10 @@ io.on('connection', (socket) => {
         'Filipeni',
         'Exodul',
         'în duh și în adevăr',
+        // 2027-01-01 review. Heard as "școlii calad", "școlii gala", "de la Galați", "la Battle".
+        'Școala Galaad',
+        'Școlii Galaad',
+        'slujesc la Betel',
     ];
 
     // Helper function to update last activity time
