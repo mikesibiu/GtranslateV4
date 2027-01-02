@@ -1,6 +1,6 @@
 # Automatic after-meeting review
 
-A scheduled Claude Code routine runs this procedure after every Thursday and Sunday meeting.
+A scheduled Claude Code routine runs this procedure after every Tuesday and Saturday meeting.
 It reviews the meeting's translations, fixes what can safely be fixed in code, emails the owner
 a full report, and pushes a `review/<date>` branch; the email has a one-click link to open
 it as a pull request for the owner to merge. **It never deploys**: nothing
@@ -23,8 +23,8 @@ or log output.
 
 1. Compute the current time in **Europe/Bucharest** (`TZ=Europe/Bucharest date`). The routine
    fires at two UTC times to cover summer and winter time; exactly one of them lands in the
-   window. Continue only if the local time is **Thursday 21:00–21:59** or **Sunday
-   15:00–15:59**. Otherwise stop immediately: do nothing, send nothing.
+   window. Continue only if the local time is **Tuesday 21:00–21:59** or **Saturday
+   13:00–13:59**. Otherwise stop immediately: do nothing, send nothing.
 2. Fetch the day's rows (date = today in Bucharest):
    ```bash
    D=$(TZ=Europe/Bucharest date +%F)
