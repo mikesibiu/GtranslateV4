@@ -31,17 +31,17 @@ describe('capture windows', () => {
 
     describe('boundaries', () => {
         const open = iso => isInCaptureWindow(at(iso));
-        it('Saturday 10:30-14:00 plus 10 min grace', () => {
-            expect(open('2026-10-17T10:29:00+03:00')).to.equal(false);
-            expect(open('2026-10-17T10:30:00+03:00')).to.equal(true);
-            expect(open('2026-10-17T14:10:00+03:00')).to.equal(true);
-            expect(open('2026-10-17T14:11:00+03:00')).to.equal(false);
+        it('Saturday 11:00-12:50 with nothing after', () => {
+            expect(open('2026-10-17T10:59:00+03:00')).to.equal(false);
+            expect(open('2026-10-17T11:00:00+03:00')).to.equal(true);
+            expect(open('2026-10-17T12:50:00+03:00')).to.equal(true);
+            expect(open('2026-10-17T12:51:00+03:00')).to.equal(false);
         });
-        it('Tuesday 19:00-22:00 plus 10 min grace', () => {
+        it('Tuesday 19:00-20:50 with nothing after', () => {
             expect(open('2026-10-20T18:59:00+03:00')).to.equal(false);
             expect(open('2026-10-20T19:00:00+03:00')).to.equal(true);
-            expect(open('2026-10-20T22:10:00+03:00')).to.equal(true);
-            expect(open('2026-10-20T22:11:00+03:00')).to.equal(false);
+            expect(open('2026-10-20T20:50:00+03:00')).to.equal(true);
+            expect(open('2026-10-20T20:51:00+03:00')).to.equal(false);
         });
         it('midnight Bucharest is closed (h23 handling)', () => {
             expect(open('2026-10-18T00:00:00+03:00')).to.equal(false);
@@ -61,12 +61,11 @@ describe('capture windows', () => {
             expect(isInCaptureWindow(at('2026-10-21T10:00:00+03:00'), extra)).to.equal(true);
             expect(isInCaptureWindow(at('2026-10-17T12:00:00+03:00'), extra)).to.equal(true);
         });
-        it('a tick a few ms past end+grace still counts as the last grace tick', () => {
-            expect(isInCaptureWindow(at('2026-10-21T16:10:00.040+03:00'), extra)).to.equal(true);
+        it('a tick a few ms past the end still counts as the last tick', () => {
+            expect(isInCaptureWindow(at('2026-10-21T16:00:00.040+03:00'), extra)).to.equal(true);
         });
-        it('closes after the end plus grace', () => {
-            expect(isInCaptureWindow(at('2026-10-21T16:08:00+03:00'), extra)).to.equal(true);
-            expect(isInCaptureWindow(at('2026-10-21T16:12:00+03:00'), extra)).to.equal(false);
+        it('closes at the end', () => {
+            expect(isInCaptureWindow(at('2026-10-21T16:01:00+03:00'), extra)).to.equal(false);
         });
     });
 

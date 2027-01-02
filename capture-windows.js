@@ -11,15 +11,15 @@ const fs = require('fs');
 const path = require('path');
 
 const TIMEZONE = 'Europe/Bucharest';
-const GRACE_MS = 10 * 60 * 1000; // keep archiving briefly after the end so the tail is captured
+const GRACE_MS = 0; // meetings end on time; the window ends already include 5 minutes
 const MAX_WINDOW_MS = 24 * 60 * 60 * 1000; // a longer entry is almost certainly a typo
 const HAS_OFFSET = /(Z|[+-]\d{2}:\d{2})$/; // without one, Date.parse would use the server's UTC
 
 // day: 0 = Sunday ... 6 = Saturday; times are Bucharest wall-clock minutes since midnight.
 // Windows must end before midnight: the grace check below looks up the weekday of "now - grace".
 const REGULAR_WINDOWS = [
-    { day: 2, startMin: 19 * 60, endMin: 22 * 60 },       // Tue 19:00-22:00
-    { day: 6, startMin: 10 * 60 + 30, endMin: 14 * 60 },  // Sat 10:30-14:00
+    { day: 2, startMin: 19 * 60, endMin: 20 * 60 + 50 },  // Tue 19:00-20:50
+    { day: 6, startMin: 11 * 60, endMin: 12 * 60 + 50 },  // Sat 11:00-12:50
 ];
 
 const WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
@@ -79,7 +79,7 @@ function isInCaptureWindow(now, extraWindows = []) {
     const tMinute = Math.floor(t / 60000) * 60000;
     if (extraWindows.some(w => t >= w.start && tMinute <= w.end + GRACE_MS)) return true;
 
-    // Check "now" and "now minus grace" so a regular window's tail is also covered
+    // Check "now" and "now minus grace" so that any grace also covers a regular window's tail
     return [now, new Date(t - GRACE_MS)].some(d => {
         const { day, minutes } = bucharestClock(d);
         return REGULAR_WINDOWS.some(w => w.day === day && minutes >= w.startMin && minutes <= w.endMin);
