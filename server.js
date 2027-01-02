@@ -64,7 +64,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || null;
 // App version stamped onto translation_log rows (keep in sync with the badge in index.html).
 // Was previously hardcoded 'v206', which mislabelled every logged row and undermined
 // per-version log analysis.
-const APP_VERSION = 'v265';
+const APP_VERSION = 'v266';
 
 // Guard: SESSION_SECRET must be set in production — hardcoded fallback is a security hole
 if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
@@ -2668,13 +2668,13 @@ server.listen(PORT, async () => {
         logger.info('🗑️ Scheduled daily purge of billing data older than 90 days');
 
         // Schedule meeting log captures (Europe/Bucharest = EET/EEST)
-        // Sun 13:50, Sun 14:40 — normal Sunday meeting times
-        // Thu 19:50, Thu 20:45
+        // Sat 11:50, Sat 12:40 — normal Saturday meeting times
+        // Tue 19:50, Tue 20:45
         const meetingSchedules = [
-            { cron: '50 13 * * 0', label: 'sun-1350' },
-            { cron: '40 14 * * 0', label: 'sun-1440' },
-            { cron: '50 19 * * 4', label: 'thu-1950' },
-            { cron: '45 20 * * 4', label: 'thu-2045' },
+            { cron: '50 11 * * 6', label: 'sat-1150' },
+            { cron: '40 12 * * 6', label: 'sat-1240' },
+            { cron: '50 19 * * 2', label: 'tue-1950' },
+            { cron: '45 20 * * 2', label: 'tue-2045' },
         ];
         for (const { cron: schedule, label } of meetingSchedules) {
             if (!cron.validate(schedule)) {
@@ -2693,7 +2693,7 @@ server.listen(PORT, async () => {
         logger.info(`[scheduler] Registered ${meetingSchedules.length} cron jobs for meeting log capture (Europe/Bucharest)`);
 
         // Safety net: mirror translation_log into translation_log_archive every 5 minutes, but
-        // only inside meeting windows (regular Thu/Sun plus one-off windows in
+        // only inside meeting windows (regular Tue/Sat plus one-off windows in
         // capture-windows.json - see capture-windows.js). Fixes 2026-09-26: an off-schedule
         // Saturday meeting had no automatic capture. It must NOT query around the clock: a
         // Neon query every 5 min defeats its 5-min auto-suspend, and the always-awake

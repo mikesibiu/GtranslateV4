@@ -3,7 +3,7 @@
  * Querying Neon every 5 min around the clock keeps its compute awake (5-min auto-suspend)
  * and burned the whole monthly CPU quota, so the job only runs inside meeting windows.
  *
- * Regular windows are the Thu/Sun meetings (Europe/Bucharest). Extra one-off meetings are
+ * Regular windows are the Tue/Sat meetings (Europe/Bucharest). Extra one-off meetings are
  * listed in capture-windows.json as { "start": ISO-8601 with offset, "end": ISO-8601 }.
  */
 
@@ -18,8 +18,8 @@ const HAS_OFFSET = /(Z|[+-]\d{2}:\d{2})$/; // without one, Date.parse would use 
 // day: 0 = Sunday ... 6 = Saturday; times are Bucharest wall-clock minutes since midnight.
 // Windows must end before midnight: the grace check below looks up the weekday of "now - grace".
 const REGULAR_WINDOWS = [
-    { day: 0, startMin: 12 * 60 + 30, endMin: 16 * 60 },  // Sun 12:30-16:00
-    { day: 4, startMin: 19 * 60, endMin: 22 * 60 },       // Thu 19:00-22:00
+    { day: 2, startMin: 19 * 60, endMin: 22 * 60 },       // Tue 19:00-22:00
+    { day: 6, startMin: 10 * 60 + 30, endMin: 14 * 60 },  // Sat 10:30-14:00
 ];
 
 const WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
