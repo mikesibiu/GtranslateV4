@@ -911,8 +911,9 @@ function applyTermMappings(text, sourceText = '') {
     // Singular subjects only — NOT relative "that/which" (their antecedent may be plural: "things
     // that happen"). The do-support lookbehind keeps the bare form correct after "do/does/did"
     // ("does it happen", "why does this happen") and protects the "happen to" idiom in inverted
-    // questions ("does he happen to know").
-    result = result.replace(/(?<!\b(?:do|does|did)\s)\b(this|it|something|what|he|she) happen\b/gi, '$1 happens');
+    // questions ("does he happen to know"). Likewise after a modal ("how could this happen", which this rule
+    // itself turned into "could this happens" until 2027-01-02) and in "make it happen", "saw this happen".
+    result = result.replace(/(?<!\b(?:do|does|did|can|could|will|wo|would|shall|should|may|might|must)(?:n?['’]t)?\s)(?<!\b(?:let|lets|make|makes|made|making|see|saw|watch|watched)\s(?=(?:it|this)\b))\b(this|it|something|what|he|she) happen\b/gi, '$1 happens');
 
     // "era/mă întreba" continuous past rendered as bare "ask" ("he was ask me" → "was asking me").
     result = result.replace(/\bwas ask me\b/gi, 'was asking me');
@@ -1155,6 +1156,17 @@ function applyTermMappings(text, sourceText = '') {
         result = result
             .replace(/\b((?:picture|image|photo|illustration)(?:['’]s)? )(legend)\b/gi, (m, before, legend) => caption(m, before, legend))
             .replace(/()\b(legend)( (?:of|to|for|under) the (?:picture|image|photo|illustration))\b/gi, (m, before, legend, after) => caption(m, before, legend, after));
+    }
+
+    // "crescut în adevăr" is "raised in the truth", the faith one grew up in. MT also drops the noun after "tânăr".
+    if (/\bcrescu(?:t|ta|ti|te) in adevar\b/i.test(sourceNorm)) {
+        result = result
+            .replace(/\b(raised|brought up|reared) in truth\b/gi, '$1 in the truth')
+            .replace(/\b(a|each|every|any) young (?=(?:raised|brought up|reared) in\b)/gi, '$1 young person ');
+    }
+    // "răscumpărarea" is "the ransom". Not "the redemption of the firstborn" or Boaz' "redemption right".
+    if (/\brascumpararea\b/i.test(sourceNorm)) {
+        result = result.replace(/\b(the) redemption\b(?! (?:of|rights?)\b)/gi, '$1 ransom');
     }
 
     // "the verse say" → "the verse says" (3rd-person -s missing, same pattern as "the Bible say")
@@ -1413,6 +1425,10 @@ function applyTermMappings(text, sourceText = '') {
 const { NO_PREDICATE, compileTerms, replaceTerms } = require('./term-replacement');
 const { FRENCH_TERMS } = require('./french-romanian');
 
+const BIBLE_BOOKS = 'Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|Samuel|Kings|Chronicles|Ezra|Nehemiah|Esther|Job|Psalms?|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|Corinthians|Galatians|Ephesians|Philippians|Colossians|Thessalonians|Timothy|Titus|Hebrews|James|Peter|Revelation';
+// "Hebrews 13 this 15.": "verse" heard as "this". Only where the number ends the phrase, so not "this 15-year-old".
+const VERSE_HEARD_AS_THIS = new RegExp(`\\b(${BIBLE_BOOKS}) (\\d{1,3}) this (\\d{1,3})(?=[.,;:!?](?!\\d)| and \\d)`, 'g');
+
 /** English put right before translation. Google took "Jehovah was mad" for insane ("nebun"). Not for Jesus: some did call him insane (John 10:20). */
 function repairEnglish(text) {
     return text
@@ -1424,6 +1440,12 @@ function repairEnglish(text) {
         // Speech recognition puts a comma in "loyal love", which became two qualities. Only after a word that
         // cannot end in "loyal": "be loyal, love your neighbor" keeps its comma.
         .replace(/\b((?:(?:Jehovah|God|Christ)['’]s|his|your|their|our|in|of|with|glossary|show(?:s|ed|n|ing)?) loyal), love\b/gi, '$1 love')
+        .replace(VERSE_HEARD_AS_THIS, '$1 $2:$3')
+        // The answer "No" heard as "Know", which lost the negation. Only right after a question, and not after
+        // "you?" and the like: there the punctuation may be a wrong guess inside "as you know, the earth …".
+        .replace(/(?<=\?\s)(?<!(?:\b(?:you|we|they|I|he|she|who|to|not)|n['’]t)\?\s)Know(?:, (?=(?:the|it|he|she|they|we|there|his|because)\b)| (?=it says\b))/gi,
+            (m) => (m[0] === 'K' ? 'No, ' : 'no, '))
+        .replace(/\b(\d{1,3}(?:,\d{3})+) publishes\b/g, '$1 publishers') // "400,000 publishes" became "published ones"
         .replace(/\b(Jehovah|God)((?: is| was| got| gets| became| must have been| would be)(?: so| very| really)?) mad\b(?! about)/g, '$1$2 angry');
 }
 
@@ -1484,6 +1506,8 @@ const ROMANIAN_TERMS = compileTerms([
     // "Lucrarea" is feminine: only where nothing around the word has to agree with it.
     [/\bministry\b/i, '(în|din) minister(?:ul)?(?: de teren)?(?=\\s*(?:[.,;:!?]|$)|\\s+(?:și|sau|când|dacă|pentru|cu)(?!\\p{L}))', (m, where) => `${where} lucrarea de predicare`],
     [/\bfield ministry\b/i, 'ministerului de teren', () => 'lucrării de predicare'],
+    // Both words are feminine with the same endings.
+    [/\bsalvation\b/i, 'mântuir(e|ea|ii|i|ile|ilor)', (m, end) => `salv${{ e: 'are', ea: 'area', ii: 'ării', i: 'ări', ile: 'ările', ilor: 'ărilor' }[end]}`, /\bredemption\b/i],
     [/\blife and ministry (?:meeting|workbook)\b/i, 'viața și (?:predicarea|slujirea|slujba|lucrarea)', () => 'Viața creștină și predicarea'],
 ]);
 
@@ -2128,6 +2152,10 @@ const RO_STT_REPAIRS_2027_01_01 = [
 const RO_STT_REPAIRS_2027_01_02 = [
     // Betel, like "în Battle" above. Not before a capital ("la Battle Creek"), nor for the English town.
     ['<([lL]a) Battle>(?! (?:\\p{Lu}|(?:în|din) Anglia))', 'g', '$1 Betel'],      // "I have been at battle for five years"
+    // A capital in mid-sentence, which Google read as a new sentence: "Indeed" for "in the truth".
+    ['<(crescu(?:t|tă|ți|te)) În adevăr>', 'g', '$1 în adevăr'],
+    // "opoziție" heard as two words, like "confruntat cu o poziție" above. Not before an adjective ("o poziție dificilă").
+    ['<(întâmpin(?:|ă|a|at|ăm|ați|i|au)) o poziție>(?! (?:\\p{L}*ă|mare|tare)>)', 'gi', '$1 opoziție'], // "baptized a challenge"
 ];
 const RO_STT_REPAIRS_COMPILED = [...RO_STT_REPAIRS_2026_11_19, ...RO_STT_REPAIRS_2026_11_22,
     ...RO_STT_REPAIRS_2026_11_22_B, ...RO_STT_REPAIRS_2026_11_26, ...RO_STT_REPAIRS_2026_12_03,
